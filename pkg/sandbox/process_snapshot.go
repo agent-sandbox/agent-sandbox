@@ -60,7 +60,7 @@ func (s *Controller) listEnvdProcesses(sb *Sandbox) ([]e2bapi.ProcessInfo, error
 	if err != nil {
 		return nil, err
 	}
-	return listEnvdProcessesAt(dest, sb.ID, payload)
+	return listEnvdProcessesAt(dest, sb.EnvdToken(), payload)
 }
 
 func listEnvdProcessesAt(dest *url.URL, token string, payload []byte) ([]e2bapi.ProcessInfo, error) {
@@ -147,7 +147,7 @@ func (s *Controller) restoreProcessSnapshot(sb *Sandbox, snapshot string) (resto
 		return result, fmt.Errorf("acquire envd address: %w", err)
 	}
 	readyStart := time.Now()
-	running, err := waitEnvdAndListProcesses(dest, sb.ID)
+	running, err := waitEnvdAndListProcesses(dest, sb.EnvdToken())
 	if err != nil {
 		return result, err
 	}
@@ -166,7 +166,7 @@ func (s *Controller) restoreProcessSnapshot(sb *Sandbox, snapshot string) (resto
 			klog.Infof("Skip restoring process %d/%d of sandbox %s, already running: %s", i+1, result.Total, sb.Name, describeProcess(process))
 			continue
 		}
-		if err := s.startEnvdProcess(sb.ID, processStartURL, process); err != nil {
+		if err := s.startEnvdProcess(sb.EnvdToken(), processStartURL, process); err != nil {
 			return result, fmt.Errorf("start process %d/%d (%s): %w", i+1, result.Total, describeProcess(process), err)
 		}
 		result.Started++

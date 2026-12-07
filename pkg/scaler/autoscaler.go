@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	ScalingCheckInterval = 5 * time.Minute
+	ScalingCheckInterval = 2 * time.Minute
 )
 
 type Scaler struct {

@@ -781,9 +781,32 @@ func (s *Controller) ListReplicaSetEvents(name string, limit int64) (*SandboxEve
 }
 
 func (s *Controller) GetSandboxLogs(name string, tailLines int64) (*SandboxLogsResult, error) {
+	podName, logBytes, err := s.ReadSandboxLogs(name, v1core.PodLogOptions{TailLines: &tailLines})
+	if err != nil {
+		return nil, err
+	}
+
+	return &SandboxLogsResult{
+		Sandbox:   name,
+		Pod:       podName,
+		Container: sandboxContainerName,
+		Logs:      string(logBytes),
+		FetchedAt: time.Now().UTC(),
+	}, nil
+}
+
+// sandboxContainerName is the container in the sandbox pod that runs the user's workload.
+const sandboxContainerName = "sandbox"
+
+// ErrSandboxNoPods is matched (errors.Is) when the sandbox has no pod to read from, e.g. paused.
+var ErrSandboxNoPods = errors.New("sandbox has no pods")
+
+// ReadSandboxLogs reads the logs of the sandbox container with opts (Container is set here),
+// preferring a running pod. It returns the pod read from.
+func (s *Controller) ReadSandboxLogs(name string, opts v1core.PodLogOptions) (string, []byte, error) {
 	pods := s.GetInstances(name)
 	if len(pods) == 0 {
-		return nil, fmt.Errorf("sandbox %s has no pods", name)
+		return "", nil, fmt.Errorf("%w: %s", ErrSandboxNoPods, name)
 	}
 
 	selected := pods[0]
@@ -794,30 +817,18 @@ func (s *Controller) GetSandboxLogs(name string, tailLines int64) (*SandboxLogsR
 		}
 	}
 
-	containerName := "sandbox"
-	options := &v1core.PodLogOptions{
-		Container: containerName,
-		TailLines: &tailLines,
-	}
-
-	stream, err := s.kclient.CoreV1().Pods(config.Cfg.SandboxNamespace).GetLogs(selected.Name, options).Stream(context.TODO())
+	opts.Container = sandboxContainerName
+	stream, err := s.kclient.CoreV1().Pods(config.Cfg.SandboxNamespace).GetLogs(selected.Name, &opts).Stream(context.TODO())
 	if err != nil {
-		return nil, fmt.Errorf("failed to stream logs for pod %s: %w", selected.Name, err)
+		return "", nil, fmt.Errorf("failed to stream logs for pod %s: %w", selected.Name, err)
 	}
 	defer stream.Close()
 
 	logBytes, err := io.ReadAll(stream)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read logs for pod %s: %w", selected.Name, err)
+		return "", nil, fmt.Errorf("failed to read logs for pod %s: %w", selected.Name, err)
 	}
-
-	return &SandboxLogsResult{
-		Sandbox:   name,
-		Pod:       selected.Name,
-		Container: containerName,
-		Logs:      string(logBytes),
-		FetchedAt: time.Now().UTC(),
-	}, nil
+	return selected.Name, logBytes, nil
 }
 
 func (s *Controller) ExecuteSandboxTerminal(name string, command []string) (*SandboxTerminalResult, error) {

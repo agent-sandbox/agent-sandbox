@@ -76,6 +76,8 @@ func (a *Handler) RegisterHandlersWithOptions(mux *http.ServeMux) {
 	mux.HandleFunc(fmt.Sprintf("DELETE %s/sandboxes/{sandboxID}", BaseURL), a.DeleteSandbox)
 
 	mux.HandleFunc(fmt.Sprintf("POST %s/sandboxes/{sandboxID}/connect", BaseURL), a.ConnectSandbox)
+	mux.HandleFunc(fmt.Sprintf("POST %s/sandboxes/{sandboxID}/timeout", BaseURL), a.SetSandboxTimeout)
+	mux.HandleFunc(fmt.Sprintf("GET %s/sandboxes/{sandboxID}/logs", BaseURL), a.GetSandboxLogs)
 	mux.HandleFunc(fmt.Sprintf("POST %s/sandboxes/{sandboxID}/snapshots", BaseURL), a.SnapshotSandbox)
 	mux.HandleFunc(fmt.Sprintf("DELETE %s/sandboxes/{sandboxID}/snapshots", BaseURL), a.DeleteSnapshotSandbox)
 

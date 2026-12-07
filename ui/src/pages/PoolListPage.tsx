@@ -166,7 +166,7 @@ export default function PoolListPage() {
                           <td className="font-medium ">{pool.image || '-'}</td>
                           <td className="text-center">
                               <div className="badge badge-secondary badge-sm">
-                                  {typeof pool.pool?.readySize === 'number' ? pool.pool.readySize : '-'} / {typeof pool.pool?.size === 'number' ? pool.pool.size : '-'}
+                                  {pool.pool ? (pool.pool.readySize ?? 0) : '-'} / {typeof pool.pool?.size === 'number' ? pool.pool.size : '-'}
                               </div>
                           </td>
                           <td className="text-right">

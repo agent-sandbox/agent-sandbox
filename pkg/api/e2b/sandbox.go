@@ -35,6 +35,7 @@ import (
 	"github.com/agent-sandbox/agent-sandbox/pkg/sandbox"
 	"github.com/agent-sandbox/agent-sandbox/pkg/telemetry"
 	"github.com/agent-sandbox/agent-sandbox/pkg/utils"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/klog/v2"
 )
@@ -382,6 +383,45 @@ func (a *Handler) DeleteSnapshotSandbox(w http.ResponseWriter, r *http.Request) 
 	return
 }
 
+// SetSandboxTimeout serves E2B set_timeout: the sandbox times out body.timeout seconds from now.
+// A paused sandbox keeps the new timeout; it counts from the next resume.
+func (a *Handler) SetSandboxTimeout(w http.ResponseWriter, r *http.Request) {
+	sandboxID := r.PathValue("sandboxID")
+	if sandboxID == "" {
+		sendAPIError(w, http.StatusBadRequest, "sandboxID is required")
+		return
+	}
+
+	var body api.PostSandboxesSandboxIDTimeoutJSONBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sendAPIError(w, http.StatusBadRequest, fmt.Sprintf("failed to decode request body: %v", err))
+		return
+	}
+	if body.Timeout <= 0 || body.Timeout > sandbox.MaxTimeout {
+		sendAPIError(w, http.StatusBadRequest, fmt.Sprintf("invalid timeout %d, must be between 1 and %d (seconds)", body.Timeout, sandbox.MaxTimeout))
+		return
+	}
+
+	klog.V(2).Infof("Set timeout sandboxID=%s timeout=%d", sandboxID, body.Timeout)
+
+	sb := a.getOwnedSandbox(w, r, sandboxID)
+	if sb == nil {
+		return
+	}
+
+	if err := a.controller.SetTimeout(sb, int(body.Timeout)); err != nil {
+		klog.Errorf("Failed to set timeout of sandbox %s: %v", sb.Name, err)
+		if k8serrors.IsNotFound(err) { // deleted after the lookup
+			sendAPIError(w, http.StatusNotFound, fmt.Sprintf("sandbox %s not found", sandboxID))
+			return
+		}
+		sendAPIError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *Handler) ConnectSandbox(w http.ResponseWriter, r *http.Request) {
 	sandboxID := r.PathValue("sandboxID")
 	if sandboxID == "" {
@@ -517,8 +557,9 @@ func (a *Handler) convertToE2BSandbox(sb *sandbox.Sandbox) *api.Sandbox {
 	apiSbx.SandboxID = sb.ID
 	apiSbx.TemplateID = sb.Template
 
-	apiSbx.EnvdAccessToken = sb.ID
-	apiSbx.TrafficAccessToken = sb.ID
+	// the token envd was initialized with; random per sandbox (the ID only for older sandboxes)
+	apiSbx.EnvdAccessToken = sb.EnvdToken()
+	apiSbx.TrafficAccessToken = apiSbx.EnvdAccessToken
 
 	if sb.Metadata != nil {
 		// clone: sb.Metadata may belong to a cached sandbox
@@ -533,6 +574,9 @@ func (a *Handler) convertToE2BSandbox(sb *sandbox.Sandbox) *api.Sandbox {
 	apiSbx.DiskSizeMB = rs.DiskSizeMB
 
 	apiSbx.StartedAt = sb.CreatedAt
+	if endAt, ok := sb.TimeoutDeadline(); ok {
+		apiSbx.EndAt = endAt
+	}
 
 	apiSbx.State = api.Running
 	if sb.Status != "" {

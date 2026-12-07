@@ -965,17 +965,27 @@ func (a *Handler) ListPool(r *http.Request) (interface{}, error) {
 		return poolTemplates, fmt.Errorf("failed to list pool: %v", err)
 	}
 
-	// get all templates in rss  and count templates by name to readySize
-	templateCount := make(map[string]int)
-	for _, rs := range rss {
-		tplName := rs.Template
-		templateCount[tplName]++
+	// readySize counts only running sandboxes, the same readiness rule as the detail rows (ListPoolSandbox);
+	// total keeps every pool listed, even one with no ready sandbox.
+	total := make(map[string]int)
+	ready := make(map[string]int)
+	for _, sb := range rss {
+		total[sb.Template]++
+		if sb.Status == sandbox.Running {
+			ready[sb.Template]++
+		}
 	}
 
-	for tplName, count := range templateCount {
-		tpl, _ := config.GetTemplateByName(tplName)
-		tpl.Pool.ReadySize = count
-		poolTemplates = append(poolTemplates, tpl)
+	for tplName := range total {
+		tpl, err := config.GetTemplateByName(tplName)
+		if err != nil || tpl == nil {
+			klog.Warningf("pool %s has no template, skipped in pool list: %v", tplName, err)
+			continue
+		}
+		// copy: static templates are shared pointers into config.Templates
+		cp := *tpl
+		cp.Pool.ReadySize = ready[tplName]
+		poolTemplates = append(poolTemplates, &cp)
 	}
 
 	return poolTemplates, nil

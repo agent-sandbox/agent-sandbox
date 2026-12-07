@@ -19,6 +19,8 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,11 +52,24 @@ type envdInitRequest struct {
 	AccessToken string            `json:"accessToken,omitempty"`
 }
 
-// envdAccessToken is the token envd is initialized with. It is the sandbox ID,
-// which the E2B API returns to SDKs as envdAccessToken and which the platform's
-// own envd calls (process snapshot) send.
-func envdAccessToken(sb *Sandbox) string {
+// EnvdToken is the token envd is initialized with, which the E2B API returns to SDKs as
+// envdAccessToken and the platform's own envd calls (process snapshot) send.
+// Sandboxes created before EnvdAccessToken existed have their envd initialized with the
+// sandbox ID, so they keep using it (also after a resume).
+func (sb *Sandbox) EnvdToken() string {
+	if sb.EnvdAccessToken != "" {
+		return sb.EnvdAccessToken
+	}
 	return sb.ID
+}
+
+// newEnvdAccessToken returns a random 256-bit token, hex encoded.
+func newEnvdAccessToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate envd access token: %w", err)
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // initEnvd sends envd the sandbox access token and env vars through POST /init.
@@ -72,7 +87,7 @@ func (s *Controller) initEnvd(sb *Sandbox) error {
 		return fmt.Errorf("acquire envd address: %w", err)
 	}
 
-	token := envdAccessToken(sb)
+	token := sb.EnvdToken()
 	payload, err := json.Marshal(envdInitRequest{EnvVars: sb.EnvVars, AccessToken: token})
 	if err != nil {
 		return err
