@@ -346,7 +346,7 @@ export default function PoolDetailPage() {
                   </div>
                   <div>
                     <div className="text-xs text-base-content/70">Pool Ready Size</div>
-                    <div className="text-sm">{typeof poolTemplate?.pool?.readySize === 'number' ? poolTemplate.pool.readySize : '-'}</div>
+                    <div className="text-sm">{poolTemplate?.pool ? (poolTemplate.pool.readySize ?? 0) : '-'}</div>
                   </div>
                   <div>
                     <div className="text-xs text-base-content/70">Pool Probe Port</div>

@@ -27,15 +27,10 @@ import (
 
 func (s *Scaler) ScalingDownOfTimeout(sbs []*sandbox.Sandbox) {
 	for _, sb := range sbs {
-		baseTime := sb.CreatedAt
-		if resumedAt := sb.ReplicaSet.Annotations[sandbox.AnnotationResumedAt]; resumedAt != "" {
-			if t, err := time.Parse(time.RFC3339, resumedAt); err == nil {
-				baseTime = t
-			}
-		}
-
-		timeout := sb.Timeout
-		if timeout <= 0 {
+		// window starts at the latest of create, resume and set_timeout
+		baseTime := sb.TimeoutBase()
+		tt, ok := sb.TimeoutDeadline()
+		if !ok {
 			continue
 		}
 
@@ -47,7 +42,6 @@ func (s *Scaler) ScalingDownOfTimeout(sbs []*sandbox.Sandbox) {
 			continue
 		}
 
-		tt := baseTime.Add(time.Duration(timeout) * time.Second)
 		if tt.Before(time.Now()) {
 			if sb.AutoPause && config.CheckFeature(config.Cfg.PauseResume, sb.User) {
 				klog.Infof("Paused sandbox %s TimeoutBase %s Timeout %v", sb.Name, baseTime, sb.Timeout)

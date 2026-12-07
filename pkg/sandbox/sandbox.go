@@ -125,6 +125,10 @@ type Sandbox struct {
 	// Optionally give the sandbox a unique id.  compatible with E2B API
 	ID string `json:"id,omitempty" required:"false" jsonschema:"The unique id of Sandbox."`
 
+	// EnvdAccessToken is the random token envd is initialized with and the E2B API returns to SDKs
+	// as envdAccessToken. Empty for sandboxes created before it existed; they use ID (see EnvdToken).
+	EnvdAccessToken string `json:"envdAccessToken,omitempty"`
+
 	// Associate the sandbox with an app. Required unless creating from a container.
 	App string `json:"app,omitempty" jsonschema:"App to for associate the sandbox with an app"`
 
@@ -192,6 +196,9 @@ func (sb *Sandbox) String() string {
 	cp.ReplicaSet = nil
 	cp.User = MaskUserKey(cp.User)
 	cp.EnvVars = config.RedactEnvVars(cp.EnvVars)
+	if cp.EnvdAccessToken != "" {
+		cp.EnvdAccessToken = config.Redacted
+	}
 	if _, ok := cp.Metadata["snapshot"]; ok { // process snapshot, includes process env
 		cp.Metadata = maps.Clone(cp.Metadata)
 		cp.Metadata["snapshot"] = config.Redacted
@@ -205,6 +212,7 @@ func (sb *Sandbox) String() string {
 //
 // Currently redacted:
 //   - User: the owner's raw API token (the system token for pool replicas), masked.
+//   - EnvdAccessToken: only the E2B API hands it out, to the owner (convertToE2BSandbox).
 //
 // The copy is shallow: when redacting a map or slice field, clone it first so the
 // informer-cached original is not mutated.
@@ -214,6 +222,9 @@ func (sb *Sandbox) ToView() *Sandbox {
 	}
 	cp := *sb
 	cp.User = MaskUserKey(cp.User)
+	if cp.EnvdAccessToken != "" {
+		cp.EnvdAccessToken = config.Redacted
+	}
 	return &cp
 }
 
@@ -258,8 +269,7 @@ func GetDefaultSandbox() *Sandbox {
 
 func validAndRestValueOfSandbox(sb *Sandbox) error {
 	// one day max
-	maxTimeout := 60 * 60 * 24
-	if sb.Timeout > maxTimeout {
+	if sb.Timeout > MaxTimeout {
 		return fmt.Errorf("invalid timeout %d, must be <= 60*60*24 (seconds), -1 is no timeout", sb.Timeout)
 	}
 
@@ -309,6 +319,12 @@ func (sb *Sandbox) Make() error {
 	// remove '-'
 	id := strings.Replace(uuid.NewString(), "-", "", -1)
 	sb.ID = id
+
+	token, err := newEnvdAccessToken()
+	if err != nil {
+		return err
+	}
+	sb.EnvdAccessToken = token
 
 	sb.CreatedAt = time.Now()
 	sb.Status = Creating

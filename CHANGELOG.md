@@ -124,3 +124,9 @@ V0.8.8 - 2026-11-30
 - Change: `resumeStatus` in metadata carries `state` (`resuming`/`succeeded`/`failed`) and `envdInitialized`.
 - Change: create fails with "template or image is required" when neither is given and both `SANDBOX_DEFAULT_TEMPLATE` and `SANDBOX_DEFAULT_IMAGE` are empty.
 --------------------------
+V0.8.9 - 2026-12-07
+- Feature: E2B `set_timeout` (`POST /e2b/v1/sandboxes/{id}/timeout`): the sandbox times out the given seconds (1..86400) from now; a paused sandbox keeps the new timeout and it counts from the next resume. E2B sandbox info now returns `endAt` (the timeout deadline) instead of a zero time.
+- Feature: E2B `GET /e2b/v1/sandboxes/{id}/logs` returns the sandbox container logs as E2B `SandboxLogs` (`logs` and `logEntries` with timestamps). `start` (ms) returns the first `limit` lines from that time; without it the last `limit` lines are returned. `limit` defaults to 1000, max 5000. A sandbox without a pod (e.g. paused) returns empty logs.
+- Fix (security): envd access token is a random per-sandbox token instead of the sandbox ID, so knowing a sandbox ID no longer grants envd access. It is stored in sandbox-data, kept across pause/resume, returned only by the E2B API (`envdAccessToken`) and redacted in logs and REST/MCP responses. Sandboxes created before keep using their ID.
+- Fix: pool Ready/Size counts only running pool sandboxes, matching the detail rows; creating sandboxes used to be counted as ready. Pools with 0 ready show `0` instead of `-`, and a pool whose template was removed no longer crashes the pool list (#19).
+--------------------------
