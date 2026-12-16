@@ -96,5 +96,6 @@ func (s *Controller) SetTimeout(sb *Sandbox, timeout int) error {
 	}
 	sb.Timeout = timeout
 	klog.Infof("Set timeout of sandbox %s to %ds from %s", sb.Name, timeout, now)
+	s.lifecycleUpdated(sb)
 	return nil
 }

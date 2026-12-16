@@ -313,6 +313,7 @@ func (s *Controller) Create(sb *Sandbox) (*Sandbox, error) {
 	}
 
 	sb.Status = Running
+	s.lifecycleCreated(sb)
 	return sb, nil
 }
 
@@ -352,9 +353,13 @@ func (s *Controller) doDeleteWithReason(selector labels.Selector, reason string)
 		return err
 	}
 	for _, rs := range rss {
+		sbx, gerr := s.GetSandbox(rs)
+		if gerr != nil {
+			klog.Errorf("failed to get sandbox for replicaset %s: %v", rs.Name, gerr)
+		}
 		err = s.kclient.AppsV1().ReplicaSets(config.Cfg.SandboxNamespace).Delete(context.TODO(), rs.Name, v1meta.DeleteOptions{})
-		s.eventDelete(rs.Name, reason, err)
-		s.tlogDelete(rs, reason, err)
+		s.eventDelete(sbx, rs.Name, reason, err)
+		s.tlogDelete(sbx, reason, err)
 		if err != nil {
 			klog.Errorf("failed to delete replicaset %s: %v", rs.Name, err)
 		}
@@ -363,10 +368,8 @@ func (s *Controller) doDeleteWithReason(selector labels.Selector, reason string)
 	return err
 }
 
-func (s *Controller) tlogDelete(rs *v1.ReplicaSet, reason string, err error) {
-	sbx, gerr := s.GetSandbox(rs)
-	if gerr != nil {
-		klog.Errorf("failed to get sandbox for replicaset %s: %v", rs.Name, gerr)
+func (s *Controller) tlogDelete(sbx *Sandbox, reason string, err error) {
+	if sbx == nil {
 		return
 	}
 
@@ -387,7 +390,13 @@ func (s *Controller) tlogDelete(rs *v1.ReplicaSet, reason string, err error) {
 	TLog(sbx, tlog)
 }
 
-func (s *Controller) eventDelete(name string, reason string, err error) {
+// eventDelete records the delete outcome; a successful delete of a user sandbox is recorded as
+// its lifecycle killed event (sbx may be nil when its data could not be read).
+func (s *Controller) eventDelete(sbx *Sandbox, name string, reason string, err error) {
+	if err == nil && sbx != nil && sbx.ID != "" && !sbx.IsPool {
+		s.lifecycleKilled(sbx, reason)
+		return
+	}
 	t := corev1.EventTypeNormal
 	r := "SandboxDelete"
 	m := fmt.Sprintf("Sandbox delete, name %s, reason %s", name, reason)
