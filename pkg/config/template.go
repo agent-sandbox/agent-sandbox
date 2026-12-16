@@ -88,10 +88,13 @@ func GetTemplateByName(name string) (*Template, error) {
 		dynT := &Template{
 			Name:           t.Name,
 			Image:          image,
+			Args:           t.Args,
 			Port:           t.Port,
 			Pattern:        t.Pattern,
 			Pool:           t.Pool,
 			Type:           t.Type,
+			Resources:      t.Resources,
+			Metadata:       t.Metadata,
 			NoStartupProbe: t.NoStartupProbe,
 			Description:    t.Description,
 		}

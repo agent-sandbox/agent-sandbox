@@ -214,7 +214,7 @@ func (s *Controller) resume(sb *Sandbox, reason string, retryIfIdle bool) error 
 		} else {
 			klog.Infof("Resumed sandbox %s, reason %s, took %v", sb.Name, reason, time.Since(start))
 		}
-		s.EventResume(sb, reason, err)
+		s.EventResume(sb, reason, snapshot != "", err)
 		s.tlogOp(sb, telemetry.EventNameSandboxResume, reason, "snapshot: "+snapshotSummary, err, start)
 		return err
 	}
@@ -408,6 +408,10 @@ func (s *Controller) bringUpResumed(sb *Sandbox, status *ResumeStatus, snapshot,
 }
 
 func (s *Controller) EventPause(sb *Sandbox, reason string, err error) {
+	if err == nil && sb.ID != "" && !sb.IsPool {
+		s.lifecyclePaused(sb, reason)
+		return
+	}
 	t := corev1.EventTypeNormal
 	r := "SandboxPaused"
 	m := fmt.Sprintf("Sandbox paused, name %s, reason %s", sb.Name, reason)
@@ -421,7 +425,13 @@ func (s *Controller) EventPause(sb *Sandbox, reason string, err error) {
 	activator.RecordEvent(s.recorder, t, sb.Name, r, m)
 }
 
-func (s *Controller) EventResume(sb *Sandbox, reason string, err error) {
+// EventResume records the resume outcome; snapshotRestored tells a resume that restored a
+// process snapshot from one that only booted again.
+func (s *Controller) EventResume(sb *Sandbox, reason string, snapshotRestored bool, err error) {
+	if err == nil && sb.ID != "" && !sb.IsPool {
+		s.lifecycleResumed(sb, reason, snapshotRestored)
+		return
+	}
 	t := corev1.EventTypeNormal
 	r := "SandboxResume"
 	m := fmt.Sprintf("Sandbox resume, name %s, reason %s", sb.Name, reason)
@@ -445,6 +455,10 @@ func (s *Controller) EventSnapshot(sb *Sandbox, okReason, failReason, detail str
 	m := fmt.Sprintf("Process snapshot operation succeeded, name %s", sb.Name)
 	if detail != "" {
 		m += ", " + detail
+	}
+	if okReason == "SandboxSnapshotCreated" && sb.ID != "" && !sb.IsPool {
+		s.lifecycleCheckpointed(sb, m)
+		return
 	}
 	activator.RecordEvent(s.recorder, corev1.EventTypeNormal, sb.Name, okReason, m)
 }

@@ -32,6 +32,12 @@ func GetRecorder(ctx context.Context) record.EventRecorder {
 }
 
 func RecordEvent(r record.EventRecorder, eventType string, name string, reason string, message string) {
+	RecordAnnotatedEvent(r, nil, eventType, name, reason, message)
+}
+
+// RecordAnnotatedEvent records an event on the sandbox ReplicaSet name, with annotations stored on
+// the Event object (structured data readers can filter on, e.g. lifecycle events).
+func RecordAnnotatedEvent(r record.EventRecorder, annotations map[string]string, eventType string, name string, reason string, message string) {
 	obj := &v1.ReplicaSet{
 		TypeMeta: v1meta.TypeMeta{
 			Kind:       "ReplicaSet",
@@ -43,5 +49,9 @@ func RecordEvent(r record.EventRecorder, eventType string, name string, reason s
 		},
 	}
 
-	r.Event(obj, eventType, reason, message)
+	if len(annotations) == 0 {
+		r.Event(obj, eventType, reason, message)
+		return
+	}
+	r.AnnotatedEventf(obj, annotations, eventType, reason, "%s", message)
 }

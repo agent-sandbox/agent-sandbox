@@ -57,21 +57,6 @@ func (a *Handler) getOwnedSandbox(w http.ResponseWriter, r *http.Request, sandbo
 	return sb
 }
 
-// rejectNotReady writes an error for a sandbox in a state the e2b SDK cannot represent
-// (anything but running/paused, e.g. creating) and returns true. The message carries pod
-// status and events so the caller can see why the sandbox is stuck.
-func (a *Handler) rejectNotReady(w http.ResponseWriter, sandboxID string, sb *sandbox.Sandbox) bool {
-	if sb.Status == "" || api.SandboxState(sb.Status).Valid() {
-		return false
-	}
-	msg := fmt.Sprintf("sandbox %s is not ready, state: %s", sandboxID, sb.Status)
-	if diag := a.controller.DiagnoseSandbox(sb.Name); diag != "" {
-		msg += "; diagnostics: " + diag
-	}
-	sendAPIError(w, http.StatusConflict, msg)
-	return true
-}
-
 func (a *Handler) GetSandbox(w http.ResponseWriter, r *http.Request) {
 	sandboxID := r.PathValue("sandboxID")
 	if sandboxID == "" {
@@ -82,7 +67,7 @@ func (a *Handler) GetSandbox(w http.ResponseWriter, r *http.Request) {
 	klog.V(2).Infof("Get sandbox sandboxID=%s", sandboxID)
 
 	sb := a.getOwnedSandbox(w, r, sandboxID)
-	if sb == nil || a.rejectNotReady(w, sandboxID, sb) {
+	if sb == nil {
 		return
 	}
 
@@ -434,7 +419,7 @@ func (a *Handler) ConnectSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// before rejectNotReady: a sandbox being resumed is "creating" until its pod is ready
+	// a paused sandbox with auto-resume, or one being resumed, is brought up (or waited for) first
 	if needsResume(sb) {
 		err := a.controller.Resume(sb, "SDKGetSandbox")
 		if err != nil {
@@ -444,9 +429,6 @@ func (a *Handler) ConnectSandbox(w http.ResponseWriter, r *http.Request) {
 		}
 		// metadata was read before the resume; show this resume's result
 		sb.RefreshRuntimeMetadata()
-	}
-	if a.rejectNotReady(w, sandboxID, sb) {
-		return
 	}
 
 	apiSbx := a.convertToE2BSandbox(sb)
