@@ -1,0 +1,16 @@
+.DS_Store
+/bin/
+
+/internal/
+
+*.dll
+*.so
+*.dylib
+
+coverage.*
+*.coverprofile
+profile.cov
+
+# Editor/IDE
+.idea/
+__pycache__/

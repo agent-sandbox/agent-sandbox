@@ -1,0 +1,14 @@
+{
+  "logLevel": "info",
+  "workerTimeout": "5s",
+  "createTimeout": "2m",
+  "scheduler": {
+    "strategy": "MostAllocated",
+    "topK": 3,
+    "maxAttempts": 3
+  },
+  "defaultTemplate": "base",
+  "defaultTimeoutSeconds": 300,
+  "maxTimeoutSeconds": 3600,
+  "envdVersion": "0.2.10"
+}

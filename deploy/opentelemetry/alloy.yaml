@@ -1,0 +1,213 @@
+# Grafana Alloy: tails ApiServer and Workerlet stdout through the K8s logs API
+# (pods/log, follow) and ships it as OTLP/HTTP to VictoriaLogs.
+# See docs/09-opentelemetry.md. Before applying: set the backend URL in
+# otelcol.exporter.otlphttp, and the namespace if it is not agent-sandbox
+# (metadata.namespace everywhere and discovery.kubernetes.namespaces).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy-logs
+  namespace: agent-sandbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alloy-logs
+  namespace: agent-sandbox
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alloy-logs
+  namespace: agent-sandbox
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: alloy-logs}
+subjects: [{kind: ServiceAccount, name: alloy-logs, namespace: agent-sandbox}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-logs
+  namespace: agent-sandbox
+data:
+  config.alloy: |
+    logging {
+      level  = "info"
+      format = "logfmt"
+    }
+
+    discovery.kubernetes "pods" {
+      role = "pod"
+      namespaces {
+        names = ["agent-sandbox"]
+      }
+    }
+
+    // Keep only the apiserver and workerlet containers (one target each).
+    discovery.relabel "sandbox" {
+      targets = discovery.kubernetes.pods.targets
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app", "__meta_kubernetes_pod_label_agent_sandbox_github_io_role", "__meta_kubernetes_pod_container_name"]
+        regex         = "agent-sandbox-apiserver;.*;apiserver|.*;worker;workerlet"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_init"]
+        regex         = "true"
+        action        = "drop"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label  = "container"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_node_name"]
+        target_label  = "node"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_agent_sandbox_github_io_pool"]
+        target_label  = "pool"
+      }
+    }
+
+    loki.source.kubernetes "sandbox" {
+      targets    = discovery.relabel.sandbox.output
+      forward_to = [loki.process.ts.receiver]
+    }
+
+    // Use the time the program logged, not the time kubelet saw the line.
+    loki.process "ts" {
+      stage.json {
+        expressions = { ts = "time" }
+      }
+      stage.timestamp {
+        source = "ts"
+        format = "RFC3339Nano"
+      }
+      forward_to = [otelcol.receiver.loki.default.receiver]
+    }
+
+    otelcol.receiver.loki "default" {
+      output {
+        logs = [otelcol.processor.transform.default.input]
+      }
+    }
+
+    // slog JSON -> OTel log: msg is the body, level the severity, the other
+    // fields attributes; target labels become k8s.* / service.name.
+    otelcol.processor.transform "default" {
+      error_mode = "ignore"
+      log_statements {
+        context    = "log"
+        statements = [
+          `merge_maps(log.attributes, ParseJSON(log.body), "upsert") where IsMatch(log.body, "^\\{")`,
+          `set(log.severity_text, log.attributes["level"]) where log.attributes["level"] != nil`,
+          `set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.severity_text == "DEBUG"`,
+          `set(log.severity_number, SEVERITY_NUMBER_INFO) where log.severity_text == "INFO"`,
+          `set(log.severity_number, SEVERITY_NUMBER_WARN) where log.severity_text == "WARN"`,
+          `set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.severity_text == "ERROR"`,
+          `set(log.body, log.attributes["msg"]) where log.attributes["msg"] != nil`,
+          `set(log.attributes["service.name"], log.attributes["component"]) where log.attributes["component"] != nil`,
+          `set(log.attributes["k8s.namespace.name"], log.attributes["namespace"])`,
+          `set(log.attributes["k8s.pod.name"], log.attributes["pod"])`,
+          `set(log.attributes["k8s.container.name"], log.attributes["container"])`,
+          `set(log.attributes["k8s.node.name"], log.attributes["node"])`,
+          `delete_matching_keys(log.attributes, "^(msg|level|time|component|namespace|pod|container|node|instance|job|loki\\..*)$")`,
+        ]
+      }
+      output {
+        logs = [otelcol.processor.groupbyattrs.default.input]
+      }
+    }
+
+    // Move the per-pod keys into the resource, so each pod is its own stream.
+    otelcol.processor.groupbyattrs "default" {
+      keys = ["service.name", "k8s.namespace.name", "k8s.pod.name", "k8s.container.name", "k8s.node.name"]
+      output {
+        logs = [otelcol.processor.batch.default.input]
+      }
+    }
+
+    otelcol.processor.batch "default" {
+      output {
+        logs = [otelcol.exporter.otlphttp.victorialogs.input]
+      }
+    }
+
+    // OTLP/HTTP (protobuf). Replace both URLs with your backend; for
+    // VictoriaLogs the path is /insert/opentelemetry/v1/logs.
+    otelcol.exporter.otlphttp "victorialogs" {
+      client {
+        endpoint = "http://victorialogs:9428"
+      }
+      logs_endpoint = "http://victorialogs:9428/insert/opentelemetry/v1/logs"
+    }
+---
+# Alloy keeps its read positions (one timestamp per container) under
+# --storage.path; on a volume they survive Pod re-creation, so a new Pod does
+# not read every container's log again from the start.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alloy-logs
+  namespace: agent-sandbox
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 10Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy-logs
+  namespace: agent-sandbox
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: alloy-logs}
+  template:
+    metadata:
+      labels: {app: alloy-logs}
+    spec:
+      serviceAccountName: alloy-logs
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.22.0
+          args:
+            - run
+            - /etc/alloy/config.alloy
+            - --storage.path=/tmp/alloy
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --server.http.ui-path-prefix=/
+            - --stability.level=public-preview
+          ports: [{containerPort: 12345, name: http-metrics}]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 12345}
+            initialDelaySeconds: 10
+            timeoutSeconds: 1
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alloy}
+            - {name: storage, mountPath: /tmp/alloy}
+      volumes:
+        - name: config
+          configMap: {name: alloy-logs}
+        - name: storage
+          persistentVolumeClaim: {claimName: alloy-logs}

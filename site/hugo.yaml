@@ -1,0 +1,127 @@
+# Served from the agent-sandbox/agent-sandbox.github.io repository.
+baseURL: 'https://agent-sandbox.github.io/'
+locale: 'en-US'
+title: 'Agent-Sandbox'
+
+enableRobotsTXT: true
+
+# Last-modified dates would come from the stub pages under content/, not the
+# docs they include, so they are left off.
+enableGitInfo: false
+
+disableKinds:
+  - taxonomy
+  - term
+
+security:
+  allowContent:
+    - '^text/html$'
+    - '^text/markdown$'
+  node:
+    permissions:
+      allowRead: ["*"]
+
+menu:
+  main:
+    - name: "GitHub"
+      weight: 99
+      pre: "<i class='fab fa-github pe-2'></i>"
+      url: "https://github.com/agent-sandbox/agent-sandbox"
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true
+    parser:
+      attribute:
+        block: true
+      # Match GitHub's heading IDs so anchors in docs/ keep working.
+      autoHeadingIDType: github
+  highlight:
+    guessSyntax: true
+    style: github-dark
+  tableOfContents:
+    startLevel: 2
+    endLevel: 3
+    ordered: false
+
+imaging:
+  resampleFilter: CatmullRom
+  quality: 85
+  anchor: Smart
+
+mediaTypes:
+  text/llms:
+    suffixes:
+      - txt
+  text/llms-full:
+    suffixes:
+      - txt
+
+outputFormats:
+  LLMS:
+    mediaType: text/llms
+    baseName: llms
+    isPlainText: true
+    notAlternative: true
+  LLMSFULL:
+    mediaType: text/llms-full
+    baseName: llms-full
+    isPlainText: true
+    notAlternative: true
+
+outputs:
+  home: [HTML, LLMS]
+  section: [HTML]
+  page: [HTML, MARKDOWN]
+
+params:
+  github_repo: "https://github.com/agent-sandbox/agent-sandbox"
+  github_project_repo: "https://github.com/agent-sandbox/agent-sandbox"
+  github_subdir: "site"
+  github_branch: "main"
+
+  copyright: "The Agent-Sandbox Authors"
+
+  offlineSearch: false
+
+  mermaid:
+    theme: dark
+
+  ui:
+    navbar_logo: true
+    sidebar_menu_compact: true
+    sidebar_menu_foldable: true
+    sidebar_search_disable: true
+    breadcrumb_disable: false
+    footer_about_disable: true
+    feedback:
+      enable: true
+      yes: 'Glad to hear it! Please <a href="https://github.com/agent-sandbox/agent-sandbox/issues/new?title=docs:+feedback" target="_blank" rel="noopener">tell us how we can improve</a>.'
+      no: 'Sorry to hear that. Please <a href="https://github.com/agent-sandbox/agent-sandbox/issues/new?title=docs:+feedback" target="_blank" rel="noopener">tell us how we can improve</a>.'
+
+  links:
+    developer:
+      - name: "GitHub"
+        url: "https://github.com/agent-sandbox/agent-sandbox"
+        icon: "fab fa-github"
+
+module:
+  proxy: direct
+  hugoVersion:
+    min: 0.170.0
+  mounts:
+    - source: content
+      target: content
+    # The docs in docs/, which the stub pages under content/docs/ include.
+    - source: ../docs
+      target: assets/repo/docs
+    - source: layouts
+      target: layouts
+    - source: static
+      target: static
+    - source: assets
+      target: assets
+  imports:
+    - path: github.com/google/docsy
+      disable: false

@@ -1,0 +1,58 @@
+{{/*
+Copyright 2026 The Agent Substrate Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/ -}}
+# Agent-Sandbox
+
+> Agent-Sandbox runs sandboxes for AI agents on your own Kubernetes cluster, through the E2B API. Each sandbox has its own kernel (gVisor), and many sandboxes run inside one Worker Pod, so a sandbox is created in milliseconds with no Pod scheduling.
+
+The **ApiServer** (N replicas) serves the E2B-compatible REST API, authenticates API keys, schedules each sandbox onto a **Worker** with room, and proxies all sandbox traffic. A Worker is a Pod running the **Workerlet**, which starts gVisor sandboxes with envd inside, caches template images, and sets per-sandbox CPU, memory, disk and network limits. The **WorkerScaler**, inside the leader ApiServer, keeps each Worker pool at its target utilization. Kubernetes is the only dependency: sandbox records are Leases, history is Kubernetes Events, and configuration is one ConfigMap. The E2B SDKs, CLI and `e2b-code-interpreter` work with it: set `E2B_API_URL` to `http://<host>/api/e2b`, `E2B_DOMAIN` to `<host>`, and `E2B_API_KEY`.
+
+{{ $raw := printf "%s/%s" (replace site.Params.github_repo "https://github.com/" "https://raw.githubusercontent.com/") (site.Params.github_branch | default "main") -}}
+
+## Get Started
+
+- [Installation]({{ $raw }}/docs/install.md): Requirements, installation, exposing the API, private registries, upgrade and uninstall.
+- [Production deployment]({{ $raw }}/docs/production.md): Worker size, disk sizing, placement and scale-up, TKE serverless nodes (eklet), network, images, security.
+- [Compatibility]({{ $raw }}/docs/07-compatibility.md): Node and cluster requirements, verified environments, gVisor version × kernel matrix.
+
+## Concepts
+
+- [Concepts]({{ $raw }}/docs/concepts.md): What Pool, Worker, Workerlet, ApiServer, WorkerScaler, Lease and the others are, how they relate, and how they work together.
+- [Architecture]({{ $raw }}/docs/01-architecture.md): Components, deployment, key flows (create, data plane, delete).
+- [Sandbox Lifecycle]({{ $raw }}/docs/11-sandbox-lifecycle.md): Sandbox records, timeout and idle timeout, lost sandboxes, events.
+- [sandboxID]({{ $raw }}/docs/sandbox-id.md): Sandbox ID format and how it locates the Worker.
+
+## Design
+
+- [Scheduling and Leases]({{ $raw }}/docs/02-scheduling-lease.md): Worker view, Worker Leases, scheduling and retries.
+- [Workerlet]({{ $raw }}/docs/03-workerlet.md): Worker Pod, cgroups, admission and capacity, running gVisor sandboxes, template image cache, sandbox output.
+- [Network]({{ $raw }}/docs/04-network.md): Per-sandbox networking, blocklist, bandwidth caps, data-plane proxy.
+- [WorkerScaler]({{ $raw }}/docs/06-workerscaler.md): Worker pools, scale up and down, drain, template rollover.
+
+## Operations
+
+- [Operations]({{ $raw }}/docs/10-operations.md): Observing and troubleshooting: status, events, logs, metrics, common problems.
+- [Exporting logs with OpenTelemetry]({{ $raw }}/docs/09-opentelemetry.md): Exporting ApiServer and Workerlet logs as OTLP to VictoriaLogs or another backend.
+- [FAQ]({{ $raw }}/docs/faq.md): Worker Pods rejected by Pod Security.
+
+## Reference
+
+- [API]({{ $raw }}/docs/05-api.md): Public control and data plane (E2B-compatible), coverage of the E2B API, Workerlet internal API, admin API.
+- [Configuration reference]({{ $raw }}/docs/config/README.md): Every configuration field with its default: the ApiServer ConfigMap, the Workerlet file, environment variables.
+- [Environment variables and command-line flags]({{ $raw }}/docs/config/env.md): Environment variables and command-line flags of the ApiServer and the Workerlet.
+
+## Optional
+
+- [GitHub Repository]({{ site.Params.github_repo }}): Source code, issue tracker, deploy manifests, and releases of Agent-Sandbox.

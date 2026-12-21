@@ -1,0 +1,129 @@
+{
+  "sections": [
+    {
+      "slug": "get-started",
+      "title": "Get Started",
+      "description": "Install Agent-Sandbox on a Kubernetes cluster and run it in production.",
+      "docs": [
+        {
+          "path": "docs/install.md",
+          "slug": "install",
+          "desc": "Requirements, installation, exposing the API, private registries, upgrade and uninstall."
+        },
+        {
+          "path": "docs/production.md",
+          "slug": "production",
+          "desc": "Production notes: Worker size, disk sizing, placement and scale-up, TKE serverless nodes (eklet), network, images, security."
+        },
+        {
+          "path": "docs/07-compatibility.md",
+          "slug": "compatibility",
+          "desc": "Node and cluster requirements, verified environments, gVisor version × kernel matrix."
+        }
+      ]
+    },
+    {
+      "slug": "concepts",
+      "title": "Concepts",
+      "description": "The parts of Agent-Sandbox, how they fit together, and the life of a sandbox.",
+      "docs": [
+        {
+          "path": "docs/concepts.md",
+          "slug": "overview",
+          "desc": "What Pool, Worker, Workerlet, ApiServer, WorkerScaler, Lease and the others are, how they relate, and how they work together."
+        },
+        {
+          "path": "docs/01-architecture.md",
+          "slug": "architecture",
+          "desc": "Components, deployment, key flows (create, data plane, delete)."
+        },
+        {
+          "path": "docs/11-sandbox-lifecycle.md",
+          "slug": "sandbox-lifecycle",
+          "desc": "Sandbox records, timeout and idle timeout, lost sandboxes, events."
+        },
+        {
+          "path": "docs/sandbox-id.md",
+          "slug": "sandbox-id",
+          "desc": "Sandbox ID format and how it locates the Worker."
+        }
+      ]
+    },
+    {
+      "slug": "design",
+      "title": "Design",
+      "description": "How scheduling, Workers, networking and scaling work inside.",
+      "docs": [
+        {
+          "path": "docs/02-scheduling-lease.md",
+          "slug": "scheduling-lease",
+          "desc": "Worker view, Worker Leases, scheduling and retries."
+        },
+        {
+          "path": "docs/03-workerlet.md",
+          "slug": "workerlet",
+          "desc": "Worker Pod, cgroups, admission and capacity, running gVisor sandboxes, template image cache, sandbox output."
+        },
+        {
+          "path": "docs/04-network.md",
+          "slug": "network",
+          "desc": "Per-sandbox networking, blocklist, bandwidth caps, data-plane proxy."
+        },
+        {
+          "path": "docs/06-workerscaler.md",
+          "slug": "workerscaler",
+          "desc": "Worker pools, scale up and down, drain, template rollover."
+        }
+      ]
+    },
+    {
+      "slug": "operations",
+      "title": "Operations",
+      "description": "Observe, troubleshoot and export logs from a running installation.",
+      "docs": [
+        {
+          "path": "docs/10-operations.md",
+          "slug": "operations",
+          "desc": "Observing and troubleshooting: status, events, logs, metrics, common problems."
+        },
+        {
+          "path": "docs/08-failure-modes.md",
+          "slug": "failure-modes",
+          "desc": "What happens when a sandbox, a Worker or an ApiServer fails: what is lost, how it is found, records, events, what users see."
+        },
+        {
+          "path": "docs/09-opentelemetry.md",
+          "slug": "opentelemetry",
+          "desc": "Exporting ApiServer and Workerlet logs as OTLP (Grafana Alloy through the Kubernetes logs API) to VictoriaLogs or another backend."
+        },
+        {
+          "path": "docs/faq.md",
+          "slug": "faq",
+          "desc": "Worker Pods rejected by Pod Security."
+        }
+      ]
+    },
+    {
+      "slug": "reference",
+      "title": "Reference",
+      "description": "The API, every configuration field, and command-line flags.",
+      "docs": [
+        {
+          "path": "docs/05-api.md",
+          "slug": "api",
+          "desc": "API reference: public control and data plane (E2B-compatible), coverage of the E2B API, Workerlet internal API, admin API."
+        },
+        {
+          "path": "docs/config/README.md",
+          "slug": "config",
+          "desc": "Every configuration field with its default: the ApiServer ConfigMap, the Workerlet file, environment variables."
+        },
+        {
+          "path": "docs/config/env.md",
+          "slug": "env",
+          "desc": "Environment variables and command-line flags of the ApiServer and the Workerlet."
+        }
+      ]
+    }
+  ]
+}

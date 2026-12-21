@@ -1,0 +1,41 @@
+name: Site
+
+# Builds the website in site/ and publishes it to
+# https://github.com/agent-sandbox/agent-sandbox.github.io (main branch).
+# Needs the repository secret API_TOKEN_GITHUB: a token that can push to that repo.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: site/site.sh build
+      - uses: cpina/github-action-push-to-another-repository@v1.7
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.API_TOKEN_GITHUB }}
+        with:
+          source-directory: site/public
+          destination-github-username: agent-sandbox
+          destination-repository-name: agent-sandbox.github.io
+          user-name: github-actions[bot]
+          user-email: 41898282+github-actions[bot]@users.noreply.github.com
+          commit-message: "site: ${{ github.sha }}"
+          target-branch: main

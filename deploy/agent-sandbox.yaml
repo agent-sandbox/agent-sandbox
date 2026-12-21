@@ -1,0 +1,407 @@
+# Agent-Sandbox: everything one kubectl apply installs.
+#
+# - PriorityClass agent-sandbox-worker, for the Worker Pods (cluster-scoped).
+# - In the namespace agent-sandbox: the ApiServer's ServiceAccount and Role,
+#   the ConfigMap agent-sandbox-apiserver, the ApiServer Deployment and the
+#   Service agent-sandbox.
+#
+# Worker Pods are not listed here: the WorkerScaler inside the ApiServer
+# creates them from workerScaler.json in the ConfigMap. See docs/install.md.
+
+# Losing a Worker kills every sandbox on it, so Workers rank above ordinary
+# workloads: scheduled ahead of them and evicted later under node pressure.
+# They never preempt anyone (preemptionPolicy: Never): in a shared cluster a
+# Worker must not evict other teams' Pods; if no node fits, it waits for one
+# (cluster autoscaler). preemptionPolicy is immutable: delete and re-create
+# the class to change it. See docs/03-workerlet.md §2.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: agent-sandbox-worker
+value: 1000000
+preemptionPolicy: Never
+globalDefault: false
+description: "agent-sandbox Worker Pods (each hosts many user sandboxes)"
+---
+# ApiServer: E2B-compatible API, scheduling, data-plane proxy, and the built-in
+# WorkerScaler (same process, same leader). See docs/01-architecture.md §3.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-sandbox-apiserver
+  namespace: agent-sandbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-sandbox-apiserver
+  namespace: agent-sandbox
+rules:
+  - apiGroups: [""]
+    resources: [pods]             # WorkerScaler
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/status]
+    verbs: [get, update, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]           # Worker Leases, sandbox records (one Lease each), leader election
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]           # sandbox and Worker lifecycle events (docs/11-sandbox-lifecycle.md §5), read by the events API
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]       # its own configuration, watched (hot reload) and edited by the config API
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-sandbox-apiserver
+  namespace: agent-sandbox
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-sandbox-apiserver}
+subjects: [{kind: ServiceAccount, name: agent-sandbox-apiserver, namespace: agent-sandbox}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-sandbox-apiserver
+  namespace: agent-sandbox
+data:
+  # ApiServer configuration and credentials, one JSON document per key; see
+  # docs/config. The ApiServer watches this ConfigMap: an edit applies within
+  # moments (docs/config/README.md), except server.json, read at
+  # startup. Omitted keys and fields keep the program defaults; unknown keys
+  # and fields are rejected, so a typo is reported instead of silently
+  # ignored. An invalid edit is logged and ignored as a whole: the running
+  # configuration stays.
+  #
+  # server.json: read at startup. internalToken authenticates the ApiServer to
+  #   the Workerlets (openssl rand -hex 32); Workers mount this key and read it
+  #   at startup too: after changing it, restart the ApiServer and recreate
+  #   the Workers.
+  server.json: |
+    {
+      "listen": ":10000",
+      "leaderLeaseName": "agent-sandbox-apiserver-leader",
+      "internalToken": "REPLACE_ME"
+    }
+  # runtime.json: logLevel, timeouts, scheduler, defaultTemplate.
+  runtime.json: |
+    {
+      "logLevel": "debug",
+      "createTimeout": "160s",
+      "scheduler": {
+        "maxAttempts": 3,
+        "strategy": "MostAllocated",
+        "topK": 3
+      },
+      "defaultTemplate": "base"
+    }
+  # templates.json: name -> template; replaces the default set as a whole.
+  #   Each names the OCI image its sandboxes run (pulled on first use and
+  #   cached on the Worker); requests are summed on a Worker, limits are
+  #   cgroup caps and may overcommit (docs/03-workerlet.md §4); optional safety
+  #   caps limits.ephemeralStorage (writable layer, default 5Gi) and
+  #   bandwidth {ingress, egress} (bit/s, default none). metadata: free-form.
+  templates.json: |
+    {
+      "base": {
+        "image": "ghcr.io/agent-sandbox/sandbox-base:1.0.0",
+        "limits": {
+          "cpu": "1",
+          "memory": "1Gi"
+        },
+        "requests": {
+          "cpu": "250m",
+          "memory": "512Mi"
+        }
+      },
+      "sandbox-base-code": {
+        "image": "ghcr.io/agent-sandbox/sandbox-base-code:0.1.1",
+        "limits": {
+          "cpu": "2",
+          "memory": "2Gi"
+        },
+        "readyPorts": [
+          49999
+        ],
+        "requests": {
+          "cpu": "500m",
+          "memory": "1Gi"
+        }
+      }
+    }
+  # workerScaler.json: pools[].podTemplate is the Worker Pod (security
+  #   context, capacity env, registry credentials, server.json for the
+  #   internal token) -- see docs/03-workerlet.md §2. No livenessProbe on purpose:
+  #   a restart of the Workerlet container kills every sandbox on the Worker;
+  #   readiness only stops new sandboxes.
+  workerScaler.json: |
+    {
+      "enabled": true,
+      "interval": "10s",
+      "pools": [
+        {
+          "maxWorkers": 20,
+          "minWorkers": 1,
+          "name": "default",
+          "podTemplate": {
+            "metadata": {
+              "annotations": {
+                "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+                "container.apparmor.security.beta.kubernetes.io/workerlet": "unconfined",
+                "sidecar.istio.io/inject": "false"
+              },
+              "labels": {
+                "agent-sandbox.github.io/pool": "default",
+                "agent-sandbox.github.io/role": "worker"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "POD_NAME",
+                      "valueFrom": {
+                        "fieldRef": {
+                          "fieldPath": "metadata.name"
+                        }
+                      }
+                    },
+                    {
+                      "name": "POD_UID",
+                      "valueFrom": {
+                        "fieldRef": {
+                          "fieldPath": "metadata.uid"
+                        }
+                      }
+                    },
+                    {
+                      "name": "HOST_IP",
+                      "valueFrom": {
+                        "fieldRef": {
+                          "fieldPath": "status.hostIP"
+                        }
+                      }
+                    },
+                    {
+                      "name": "CPU_REQUEST",
+                      "valueFrom": {
+                        "resourceFieldRef": {
+                          "divisor": "1m",
+                          "resource": "requests.cpu"
+                        }
+                      }
+                    },
+                    {
+                      "name": "CPU_LIMIT",
+                      "valueFrom": {
+                        "resourceFieldRef": {
+                          "divisor": "1m",
+                          "resource": "limits.cpu"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MEMORY_REQUEST",
+                      "valueFrom": {
+                        "resourceFieldRef": {
+                          "divisor": "1Mi",
+                          "resource": "requests.memory"
+                        }
+                      }
+                    },
+                    {
+                      "name": "MEMORY_LIMIT",
+                      "valueFrom": {
+                        "resourceFieldRef": {
+                          "divisor": "1Mi",
+                          "resource": "limits.memory"
+                        }
+                      }
+                    },
+                    {
+                      "name": "DOCKER_CONFIG",
+                      "value": "/etc/agent-sandbox/registry"
+                    }
+                  ],
+                  "image": "ghcr.io/agent-sandbox/agent-sandbox-worker:latest",
+                  "name": "workerlet",
+                  "ports": [
+                    {
+                      "containerPort": 9090,
+                      "name": "internal"
+                    }
+                  ],
+                  "startupProbe": {
+                    "failureThreshold": 120,
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "internal"
+                    },
+                    "periodSeconds": 1,
+                    "timeoutSeconds": 5
+                  },
+                  "readinessProbe": {
+                    "failureThreshold": 3,
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "internal"
+                    },
+                    "periodSeconds": 10,
+                    "timeoutSeconds": 5
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "8",
+                      "memory": "16Gi"
+                    },
+                    "requests": {
+                      "cpu": "8",
+                      "memory": "16Gi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "appArmorProfile": {
+                      "type": "Unconfined"
+                    },
+                    "capabilities": {
+                      "add": [
+                        "SYS_ADMIN",
+                        "NET_ADMIN",
+                        "NET_RAW",
+                        "SETUID",
+                        "SETGID",
+                        "SETFCAP",
+                        "DAC_OVERRIDE",
+                        "FOWNER",
+                        "CHOWN",
+                        "IPC_LOCK",
+                        "NET_BIND_SERVICE"
+                      ],
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "privileged": false,
+                    "runAsGroup": 0,
+                    "runAsUser": 0,
+                    "seccompProfile": {
+                      "type": "Unconfined"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/var/lib/agent-sandbox",
+                      "name": "state"
+                    },
+                    {
+                      "mountPath": "/etc/agent-sandbox/apiserver",
+                      "name": "apiserver-config",
+                      "readOnly": true
+                    },
+                    {
+                      "mountPath": "/etc/agent-sandbox/registry",
+                      "name": "registry",
+                      "readOnly": true
+                    }
+                  ]
+                }
+              ],
+              "enableServiceLinks": false,
+              "priorityClassName": "agent-sandbox-worker",
+              "volumes": [
+                {
+                  "emptyDir": {},
+                  "name": "state"
+                },
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "server.json",
+                        "path": "server.json"
+                      }
+                    ],
+                    "name": "agent-sandbox-apiserver"
+                  },
+                  "name": "apiserver-config"
+                },
+                {
+                  "name": "registry",
+                  "secret": {
+                    "items": [
+                      {
+                        "key": ".dockerconfigjson",
+                        "path": "config.json"
+                      }
+                    ],
+                    "optional": true,
+                    "secretName": "agent-sandbox-registry"
+                  }
+                }
+              ]
+            }
+          },
+          "scaleDownUnneededTime": "10m",
+          "targetUtilization": 60
+        }
+      ]
+    }
+  # apiKeys.json: [{name, key, metadata}]. name (1-10 chars of [a-z0-9-])
+  #   starts the IDs of that key's sandboxes (docs/sandbox-id.md); an "e2b_" prefix
+  #   on the key is ignored when matching. metadata: free-form.
+  apiKeys.json: |
+    [
+      {
+        "name": "testuser",
+        "key": "REPLACE_ME"
+      }
+    ]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-sandbox-apiserver
+  namespace: agent-sandbox
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: agent-sandbox-apiserver}}
+  template:
+    metadata:
+      labels: {app: agent-sandbox-apiserver}
+    spec:
+      serviceAccountName: agent-sandbox-apiserver
+      # On SIGTERM the ApiServer turns unready, waits for the Service to drop
+      # it (5s), then lets running creates finish (up to createTimeout + 10s):
+      # 5 + 160 + 10 = 175s, rounded up.
+      terminationGracePeriodSeconds: 180
+      containers:
+        - name: apiserver
+          image: ghcr.io/agent-sandbox/agent-sandbox:latest
+          env:
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+          ports: [{containerPort: 10000, name: http}]
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 2, failureThreshold: 1}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10, failureThreshold: 6}
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          # Configuration and credentials come from the ConfigMap above
+          # (watched through the API, nothing mounted).
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-sandbox
+  namespace: agent-sandbox
+spec:
+  selector: {app: agent-sandbox-apiserver}
+  ports: [{port: 80, targetPort: http, name: http}]
+

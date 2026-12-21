@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+@plugin 'daisyui' {
+  themes: abyss --default, light, dark, synthwave, cupcake;
+}
+
+/* Thin scrollbars, 4px, in the current theme's text color.
+   daisyUI sets scrollbar-color, and Chrome ignores the ::-webkit-scrollbar
+   rules while it is set, so it is reset where those rules work. Firefox,
+   which has no ::-webkit-scrollbar, gets its own thin scrollbar instead. */
+@supports selector(::-webkit-scrollbar) {
+    :root, * {
+        scrollbar-color: auto;
+    }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    :root {
+        scrollbar-width: thin;
+    }
+}
+
+::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklch, var(--color-base-content) 25%, transparent);
+    border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+    background-color: transparent;
+}
+
+::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+html[data-theme="abyss"]{
+    :is(.menu :where(li)>:not(ul,.menu-title,details,.btn):active,.menu :where(li)>:not(ul,.menu-title,details,.btn).menu-active,.menu :where(li)>details>summary:active):not(:is(.menu :where(li)>:not(ul,.menu-title,details,.btn):active,.menu :where(li)>:not(ul,.menu-title,details,.btn).menu-active,.menu :where(li)>details>summary:active):active) {
+        box-shadow: 0 0 2px 3px #000000;
+    }
+}

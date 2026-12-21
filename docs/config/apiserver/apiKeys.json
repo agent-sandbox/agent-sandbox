@@ -1,0 +1,13 @@
+[
+  {
+    "name": "team-a",
+    "key": "e2b_0123456789abcdef",
+    "metadata": {
+      "owner": "team-a@example.com"
+    }
+  },
+  {
+    "name": "ci",
+    "key": "fedcba9876543210"
+  }
+]

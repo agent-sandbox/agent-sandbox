@@ -1,0 +1,219 @@
+{
+  "enabled": true,
+  "interval": "10s",
+  "pools": [
+    {
+      "name": "default",
+      "minWorkers": 1,
+      "maxWorkers": 20,
+      "targetUtilization": 60,
+      "minFree": {
+        "sandboxes": 0,
+        "cpuMilli": 0,
+        "memoryMiB": 0
+      },
+      "scaleDownUnneededTime": "10m",
+      "podTemplate": {
+        "metadata": {
+          "annotations": {
+            "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+            "container.apparmor.security.beta.kubernetes.io/workerlet": "unconfined",
+            "sidecar.istio.io/inject": "false"
+          },
+          "labels": {
+            "agent-sandbox.github.io/pool": "default",
+            "agent-sandbox.github.io/role": "worker"
+          }
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "POD_NAME",
+                  "valueFrom": {
+                    "fieldRef": {
+                      "fieldPath": "metadata.name"
+                    }
+                  }
+                },
+                {
+                  "name": "POD_UID",
+                  "valueFrom": {
+                    "fieldRef": {
+                      "fieldPath": "metadata.uid"
+                    }
+                  }
+                },
+                {
+                  "name": "HOST_IP",
+                  "valueFrom": {
+                    "fieldRef": {
+                      "fieldPath": "status.hostIP"
+                    }
+                  }
+                },
+                {
+                  "name": "CPU_REQUEST",
+                  "valueFrom": {
+                    "resourceFieldRef": {
+                      "divisor": "1m",
+                      "resource": "requests.cpu"
+                    }
+                  }
+                },
+                {
+                  "name": "CPU_LIMIT",
+                  "valueFrom": {
+                    "resourceFieldRef": {
+                      "divisor": "1m",
+                      "resource": "limits.cpu"
+                    }
+                  }
+                },
+                {
+                  "name": "MEMORY_REQUEST",
+                  "valueFrom": {
+                    "resourceFieldRef": {
+                      "divisor": "1Mi",
+                      "resource": "requests.memory"
+                    }
+                  }
+                },
+                {
+                  "name": "MEMORY_LIMIT",
+                  "valueFrom": {
+                    "resourceFieldRef": {
+                      "divisor": "1Mi",
+                      "resource": "limits.memory"
+                    }
+                  }
+                },
+                {
+                  "name": "DOCKER_CONFIG",
+                  "value": "/etc/agent-sandbox/registry"
+                }
+              ],
+              "image": "ghcr.io/agent-sandbox/agent-sandbox-worker:latest",
+              "name": "workerlet",
+              "ports": [
+                {
+                  "containerPort": 9090,
+                  "name": "internal"
+                }
+              ],
+              "startupProbe": {
+                "failureThreshold": 120,
+                "httpGet": {
+                  "path": "/healthz",
+                  "port": "internal"
+                },
+                "periodSeconds": 1,
+                "timeoutSeconds": 5
+              },
+              "readinessProbe": {
+                "failureThreshold": 3,
+                "httpGet": {
+                  "path": "/healthz",
+                  "port": "internal"
+                },
+                "periodSeconds": 10,
+                "timeoutSeconds": 5
+              },
+              "resources": {
+                "limits": {
+                  "cpu": "8",
+                  "memory": "16Gi"
+                },
+                "requests": {
+                  "cpu": "8",
+                  "memory": "16Gi"
+                }
+              },
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "appArmorProfile": {
+                  "type": "Unconfined"
+                },
+                "capabilities": {
+                  "add": [
+                    "SYS_ADMIN",
+                    "NET_ADMIN",
+                    "NET_RAW",
+                    "SETUID",
+                    "SETGID",
+                    "SETFCAP",
+                    "DAC_OVERRIDE",
+                    "FOWNER",
+                    "CHOWN",
+                    "IPC_LOCK",
+                    "NET_BIND_SERVICE"
+                  ],
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "privileged": false,
+                "runAsGroup": 0,
+                "runAsUser": 0,
+                "seccompProfile": {
+                  "type": "Unconfined"
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/var/lib/agent-sandbox",
+                  "name": "state"
+                },
+                {
+                  "mountPath": "/etc/agent-sandbox/apiserver",
+                  "name": "apiserver-config",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/etc/agent-sandbox/registry",
+                  "name": "registry",
+                  "readOnly": true
+                }
+              ]
+            }
+          ],
+          "enableServiceLinks": false,
+          "priorityClassName": "agent-sandbox-worker",
+          "volumes": [
+            {
+              "emptyDir": {},
+              "name": "state"
+            },
+            {
+              "configMap": {
+                "items": [
+                  {
+                    "key": "server.json",
+                    "path": "server.json"
+                  }
+                ],
+                "name": "agent-sandbox-apiserver"
+              },
+              "name": "apiserver-config"
+            },
+            {
+              "name": "registry",
+              "secret": {
+                "items": [
+                  {
+                    "key": ".dockerconfigjson",
+                    "path": "config.json"
+                  }
+                ],
+                "optional": true,
+                "secretName": "agent-sandbox-registry"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

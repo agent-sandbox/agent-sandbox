@@ -1,0 +1,5 @@
+{
+  "listen": ":10000",
+  "leaderLeaseName": "agent-sandbox-apiserver-leader",
+  "internalToken": "0123456789abcdef0123456789abcdef"
+}

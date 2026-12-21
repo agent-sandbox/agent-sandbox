@@ -1,0 +1,6 @@
+{{- /* The page of a doc on this site, such as docs/install.md, or its page on GitHub if it has none. */ -}}
+{{- with where site.Pages "Params.repo_source" . -}}
+  {{- (index . 0).RelPermalink -}}
+{{- else -}}
+  {{- printf "%s/blob/%s/%s" site.Params.github_repo (site.Params.github_branch | default "main") . -}}
+{{- end -}}

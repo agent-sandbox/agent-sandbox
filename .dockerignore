@@ -1,0 +1,6 @@
+# Images need only these; 
+*
+!bin/agent-sandbox
+!bin/workerlet
+!build/gvisor.tar.zstd
+!ui/dist

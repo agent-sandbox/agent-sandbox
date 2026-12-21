@@ -1,0 +1,398 @@
+{{/*
+Copyright 2026 The Agent Substrate Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+Modified for Agent-Sandbox: new content and hero visualization.
+*/ -}}
+{{/* Numbers on this page come from the TPM 1000 benchmark (2026-12-03): a
+     14-CPU / 110 GiB Worker per node, the base template at 0.13 CPU / 512 MiB
+     requested, 1000 sandboxes created a minute, each checked and deleted. */ -}}
+{{ $arrow := `<svg class="ic" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>` | safeHTML -}}
+{{ $arrow16 := `<svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>` | safeHTML -}}
+{{ $copy := `<svg class="ic" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>` | safeHTML -}}
+
+<div class="as-home">
+  <!-- Hero -->
+  <section class="as-hero">
+    <!-- Background: drawn by assets/js/hero-dither.js -->
+    <canvas class="as-hero__dither" aria-hidden="true"></canvas>
+    <div class="as-hero__inner">
+      <div class="as-hero__copy">
+        <div class="as-hero__eyebrow">
+          <span class="as-hero__eyebrow-dot"></span>
+          <span class="as-hero__eyebrow-desktop">Open source · E2B-compatible sandboxes on Kubernetes</span>
+          <span class="as-hero__eyebrow-mobile">Open source · E2B-compatible</span>
+        </div>
+        <h1 class="as-hero__title">One Deployment.<br class="as-hero__br"> <span class="as-accent">Every sandbox</span> your agent needs.</h1>
+        <p class="as-hero__lead">Agent-Sandbox runs E2B sandboxes on your own Kubernetes cluster. Each sandbox has its own kernel and
+          starts in about 150 ms inside a running Worker. Use it with the E2B SDKs, CLI and code interpreter.</p>
+        <div class="as-hero__actions">
+          <a href="{{ partial "doc-url.html" "docs/install.md" }}" class="as-btn-primary">
+            <span>Get started</span>
+            <svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </a>
+          <a href="https://github.com/agent-sandbox/agent-sandbox" target="_blank" rel="noopener" class="as-btn-secondary">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+        <div class="as-hero__cmd">
+          <span class="as-hero__cmd-prompt mono">$</span>
+          <span class="as-hero__cmd-text mono" id="hero-cli-cmd">kubectl apply -f deploy/agent-sandbox.yaml -nagent-sandbox</span>
+          <button type="button" class="as-copy-btn" data-copy-target="hero-cli-cmd" aria-label="Copy command" title="Copy command">{{ $copy }}</button>
+        </div>
+      </div>
+
+      <!-- Hero scene: drawn by assets/js/hero-scene.js -->
+      <div class="as-scene" data-hero-scene>
+        <canvas role="img" aria-label="AI agents call the Agent-Sandbox ApiServer through the SDK, CLI or API. The ApiServer runs sandboxes for code, browsers, services and custom uses on the Workers of one or more Worker Pools."></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stats -->
+  <section class="as-container">
+    <div class="as-stats">
+      <div class="as-stats__item">
+        <span class="as-stats__val">150<small>ms</small></span>
+        <span class="as-stats__desc">Fast: a sandbox is created in just 150&nbsp;ms.</span>
+      </div>
+      <div class="as-stats__item">
+        <span class="as-stats__val">Easy<small> for agents</small></span>
+        <span class="as-stats__desc">Compatible with the E2B SDKs and CLI. Just set three environment variables.</span>
+      </div>
+      <div class="as-stats__item">
+        <span class="as-stats__val">Easy<small> for admins</small></span>
+        <span class="as-stats__desc">One step: kubectl apply on Kubernetes 1.22+. No CRDs, no database.</span>
+      </div>
+      <div class="as-stats__item">
+        <span class="as-stats__val">Isolation</span>
+        <span class="as-stats__desc">Each sandbox has its own kernel and its own CPU, memory, disk and network limits.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- E2B compatible -->
+  <section class="as-container as-section as-split-grid" id="e2b">
+    <div class="as-split-col">
+      <span class="as-eyebrow">E2B COMPATIBLE</span>
+      <h2 class="as-h2 as-h2--lg">Your agent already knows how to use it.</h2>
+      <p class="as-sec-lead">Agent-Sandbox serves the E2B REST API. Point the E2B SDK at your cluster with three environment
+        variables, and the code you write for E2B runs on Agent-Sandbox. Claude Code, Codex and other coding agents use it the same way.</p>
+      <ul class="as-sbx__checks">
+        <li><b>Control plane</b>: create, list, get, connect, timeout and refresh, kill, logs, metrics and lifecycle events.</li>
+        <li><b>Data plane</b>: envd runs in every sandbox, so commands, files, PTY and <code class="mono">e2b-code-interpreter</code> all work.</li>
+        <li><b>Verified</b> with the Python SDK e2b 2.21.1 and 2.64.0, and e2b-code-interpreter 2.4.1.</li>
+      </ul>
+      <a href="{{ partial "doc-url.html" "docs/05-api.md" }}" class="as-arrow-link"><span>API reference</span>{{ $arrow16 }}</a>
+    </div>
+
+    <div class="as-split-col">
+      <div class="as-term-card">
+        <div class="as-term-card__bar">
+          <div role="tablist" class="as-term-card__tabs" aria-label="E2B SDK examples">
+            <button type="button" role="tab" class="as-term-tab is-active" aria-selected="true" data-term-tab="python">Python</button>
+            <button type="button" role="tab" class="as-term-tab" aria-selected="false" data-term-tab="interpreter">Code interpreter</button>
+            <button type="button" role="tab" class="as-term-tab" aria-selected="false" data-term-tab="env">Environment</button>
+            <button type="button" role="tab" class="as-term-tab" aria-selected="false" data-term-tab="inst">Quick install</button>
+          </div>
+          <button type="button" class="as-copy-btn" data-copy-active-term="true" aria-label="Copy code" title="Copy code">{{ $copy }}</button>
+        </div>
+        <pre class="as-term-card__pre mono is-active" data-term-pane="python"><span class="as-term-kw">from</span> e2b <span class="as-term-kw">import</span> Sandbox
+
+<span class="as-term-comment"># Deleted after 300 s, or after 120 s without a request.</span>
+sbx = Sandbox.create(<span class="as-term-str">"base"</span>,
+                timeout=300,
+                metadata={<span class="as-term-str">"idleTimeout"</span>: <span class="as-term-str">"120"</span>}
+            )
+
+<span class="as-term-comment"># Run python scripts.</span>
+print(sbx.commands.run(<span class="as-term-str">"python3 -c 'print(1 + 1)'"</span>).stdout)
+
+<span class="as-term-comment"># Write and read files.</span>
+sbx.files.write(<span class="as-term-str">"/workspace/hello.txt"</span>, <span class="as-term-str">"hello"</span>)
+print(sbx.files.read(<span class="as-term-str">"/workspace/hello.txt"</span>))
+
+sbx.kill()</pre>
+        <pre class="as-term-card__pre mono" data-term-pane="interpreter" hidden><span class="as-term-kw">from</span> e2b_code_interpreter <span class="as-term-kw">import</span> Sandbox
+
+<span class="as-term-kw">with</span> Sandbox.create(<span class="as-term-str">"code-interpreter"</span>) <span class="as-term-kw">as</span> sbx:
+    sbx.run_code(<span class="as-term-str">"x = 41"</span>)
+    execution = sbx.run_code(<span class="as-term-str">"x + 1"</span>)
+    print(execution.text)  <span class="as-term-comment"># 42</span></pre>
+        <pre class="as-term-card__pre mono" data-term-pane="env" hidden><span class="as-term-comment"># The E2B SDK reads these. Nothing else changes.</span>
+export E2B_API_URL=http://&lt;host&gt;/api/e2b
+export E2B_DOMAIN=&lt;host&gt;
+export E2B_API_KEY=&lt;a key from apiKeys.json&gt;
+
+pip install e2b==2.21.1 e2b-code-interpreter==2.4.1</pre>
+        <pre class="as-term-card__pre mono" data-term-pane="inst" hidden>
+<span class="as-term-comment"># Install with one kubectl apply.</span>
+
+<span class="as-term-comment"># 1 · the namespace</span>
+kubectl create namespace agent-sandbox
+
+<span class="as-term-comment"># 2 · set the internal token and an API key, then apply</span>
+kubectl apply -f deploy/agent-sandbox.yaml
+
+<span class="as-term-comment"># 3 · Workers appear within seconds</span>
+kubectl -n agent-sandbox get pods
+
+<span class="as-term-comment"> <a href="{{ partial "doc-url.html" "docs/install.md" }}" class=""><span>Installation guide</span>{{ $arrow16 }}</a></span>
+
+        </pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="as-container as-section">
+    <div class="as-section__head-row">
+      <div class="as-section__head-left">
+        <span class="as-eyebrow">HOW IT WORKS</span>
+        <h2 class="as-h2 as-h2--lg">A new sandbox starts inside a Worker that is already running.</h2>
+      </div>
+      <a href="{{ partial "doc-url.html" "docs/01-architecture.md" }}" class="as-arrow-link"><span>Read the architecture</span>{{ $arrow16 }}</a>
+    </div>
+
+    <div class="as-cap-grid as-cap-grid--4">
+      <a href="{{ partial "doc-url.html" "docs/03-workerlet.md" }}" class="as-cap-card card-h">
+        <div class="as-cap-card__icon as-cap-card__icon--green">
+          <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Instant creation on Workers</div>
+          <p class="as-cap-card__desc">Creating a sandbox needs no Pod scheduling, no network setup and no image pull. The Workerlet only starts the sandbox and its envd.</p>
+        </div>
+        <span class="as-cap-card__cta as-cap-card__cta--green"><span>Workerlet</span>{{ $arrow }}</span>
+      </a>
+
+      <a href="{{ partial "doc-url.html" "docs/03-workerlet.md" }}" class="as-cap-card card-h">
+        <div class="as-cap-card__icon as-cap-card__icon--blue">
+          <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Image pre-caching</div>
+          <p class="as-cap-card__desc">Workers pull and unpack every template image in advance, and again when templates change. The first sandbox of a template starts as fast as the rest.</p>
+        </div>
+        <span class="as-cap-card__cta as-cap-card__cta--blue"><span>Template image cache</span>{{ $arrow }}</span>
+      </a>
+
+      <a href="{{ partial "doc-url.html" "docs/06-workerscaler.md" }}" class="as-cap-card card-h">
+        <div class="as-cap-card__icon as-cap-card__icon--yellow">
+          <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Warm capacity</div>
+          <p class="as-cap-card__desc">The WorkerScaler keeps each Worker pool at its target utilization (60% by default), so a new sandbox always finds a running Worker with room.</p>
+        </div>
+        <span class="as-cap-card__cta as-cap-card__cta--yellow"><span>WorkerScaler</span>{{ $arrow }}</span>
+      </a>
+
+      <a href="{{ partial "doc-url.html" "docs/02-scheduling-lease.md" }}" class="as-cap-card card-h">
+        <div class="as-cap-card__icon as-cap-card__icon--pink">
+          <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18"></path><rect x="5" y="11" width="3" height="6" rx="1"></rect><rect x="10.5" y="7" width="3" height="10" rx="1"></rect><rect x="16" y="4" width="3" height="13" rx="1"></rect></svg>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">High utilization</div>
+          <p class="as-cap-card__desc">Sandboxes on a Worker share its CPU and memory dynamically, and new sandboxes fill the busiest Workers first.</p>
+        </div>
+        <span class="as-cap-card__cta as-cap-card__cta--pink"><span>Scheduling</span>{{ $arrow }}</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- Isolation -->
+  <section class="as-container as-section" id="isolation">
+    <div class="as-section__head-row as-sec-head">
+      <div class="as-section__head-left as-sec-head__left">
+        <span class="as-eyebrow">ISOLATION</span>
+        <h2 class="as-h2 as-h2--lg">Code from an LLM never touches the host kernel.</h2>
+        <p class="as-sec-lead">Many sandboxes share one Worker Pod, and each one runs in its own gVisor user-space kernel with its own limits and network address.</p>
+      </div>
+      <a href="{{ partial "doc-url.html" "docs/01-architecture.md" }}" class="as-arrow-link"><span>Security model</span>{{ $arrow16 }}</a>
+    </div>
+
+    <div class="as-sec-grid">
+      <a href="{{ partial "doc-url.html" "docs/03-workerlet.md" }}" class="as-cap-card as-sec-card card-h">
+        <div class="as-sec-card__top">
+          <div class="as-cap-card__icon as-cap-card__icon--green">
+            <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+          </div>
+          <span class="as-sec-card__pill mono">Own kernel</span>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">A kernel for each sandbox</div>
+          <p class="as-cap-card__desc">Each sandbox has its own user-space kernel. Sandbox code never reaches the kernel of the node.</p>
+        </div>
+      </a>
+
+      <a href="{{ partial "doc-url.html" "docs/01-architecture.md" }}" class="as-cap-card as-sec-card card-h">
+        <div class="as-sec-card__top">
+          <div class="as-cap-card__icon as-cap-card__icon--yellow">
+            <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"></circle><path d="m21 2-9.6 9.6"></path><path d="m15.5 7.5 3 3L22 7l-3-3"></path></svg>
+          </div>
+          <span class="as-sec-card__pill mono">No credentials</span>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Unprivileged Workers</div>
+          <p class="as-cap-card__desc">Workers run with a fixed set of capabilities and no ServiceAccount token. A Worker cannot reach the Kubernetes API.</p>
+        </div>
+      </a>
+
+      <a href="{{ partial "doc-url.html" "docs/04-network.md" }}" class="as-cap-card as-sec-card card-h">
+        <div class="as-sec-card__top">
+          <div class="as-cap-card__icon as-cap-card__icon--pink">
+            <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          </div>
+          <span class="as-sec-card__pill mono">Limits</span>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Limits for each sandbox</div>
+          <p class="as-cap-card__desc">CPU and memory, writable-layer size, network bandwidth, and its own network address with a blocklist for internal destinations.</p>
+        </div>
+      </a>
+
+      <a href="{{ partial "doc-url.html" "docs/config/README.md" }}" class="as-cap-card as-sec-card card-h">
+        <div class="as-sec-card__top">
+          <div class="as-cap-card__icon as-cap-card__icon--blue">
+            <svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          </div>
+          <span class="as-sec-card__pill mono">Multi-tenant</span>
+        </div>
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">One owner for each sandbox</div>
+          <p class="as-cap-card__desc">Each API key owns its sandboxes, and can list and manage only those.</p>
+        </div>
+      </a>
+    </div>
+  </section>
+
+  <!-- Operations -->
+  <section class="as-container as-section">
+    <div class="as-section__head-row">
+      <div class="as-section__head-left">
+        <span class="as-eyebrow">EASY TO RUN</span>
+        <h2 class="as-h2 as-h2--lg">Kubernetes is the only dependency.</h2>
+      </div>
+      <a href="{{ partial "doc-url.html" "docs/10-operations.md" }}" class="as-arrow-link"><span>Operations guide</span>{{ $arrow16 }}</a>
+    </div>
+
+    <div class="as-cap-grid as-cap-grid--4">
+      <div class="as-cap-card">
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">No database, no CRDs</div>
+          <p class="as-cap-card__desc">Sandbox records are Leases, history is Kubernetes Events, and configuration is one ConfigMap.</p>
+        </div>
+      </div>
+      <div class="as-cap-card">
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Hot reload</div>
+          <p class="as-cap-card__desc">Templates, API keys, Worker pools and timeouts apply within seconds of a ConfigMap edit.</p>
+        </div>
+      </div>
+      <div class="as-cap-card">
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Autoscaling Workers</div>
+          <p class="as-cap-card__desc">Idle Workers scale down, and a template change rolls Workers without interrupting sandboxes.</p>
+        </div>
+      </div>
+      <div class="as-cap-card">
+        <div class="as-cap-card__body">
+          <div class="as-cap-card__title">Highly available</div>
+          <p class="as-cap-card__desc">Run several ApiServer replicas. One leader runs timeouts and scaling.</p>
+        </div>
+      </div>
+    </div>
+
+    <p class="as-cap-footnote">Runs on Kubernetes 1.22 or later, Linux kernel 4.15 or later, cgroup v1 or v2, on any cloud VM or
+      bare-metal node. </p>
+  </section>
+
+  <!-- Install -->
+  <section class="as-container as-section " id="install">
+
+
+    <div class="">
+      <span class="as-eyebrow">COMPARED</span>
+      <h2 class="as-h2">Sandboxes on Kubernetes, two ways</h2>
+      <div class="as-sbx__compare">
+        <table>
+          <thead>
+            <tr><th></th><th>Agent-Sandbox</th><th>One Pod(CRD) per sandbox</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Create time</td><td class="is-good">Milliseconds</td><td>Seconds</td></tr>
+            <tr><td>Utilization</td><td class="is-good">Elastic sharing on each Worker</td><td>Pod overhead for each sandbox</td></tr>
+            <tr><td>Isolation</td><td class="is-good">Own kernel for each sandbox</td><td>Shares the node kernel by default</td></tr>
+            <tr><td>API</td><td class="is-good">E2B SDKs and REST API</td><td>Own API</td></tr>
+            <tr><td>Dependencies</td><td class="is-good">Only Kubernetes</td><td>CRDs and a controller</td></tr>
+            <tr><td>Kernel</td><td class="is-good">4.15+, cgroup v1 or v2</td><td>Any</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <a href="https://github.com/agent-sandbox/agent-sandbox#compared-with-other-sandbox-projects" target="_blank" rel="noopener" class="as-arrow-link"><span>Full comparison</span>{{ $arrow16 }}</a>
+    </div>
+  </section>
+
+  <!-- Agents -->
+  <section class="as-container as-section as-compat-section">
+    <div class="as-compat-section__head">
+      <span class="as-eyebrow">WORKS WITH</span>
+      <h2 class="as-h2">Any agent that speaks E2B SDKs.</h2>
+      <p class="as-sec-lead">A template is any image with envd in it. Start from <code class="mono">sandbox-base</code> (Python 3.12), or build your own for browsers, services and custom tools.</p>
+    </div>
+    <div class="as-compat-pills">
+      <span class="as-compat-pill">Claude Code</span>
+      <span class="as-compat-pill">Codex</span>
+      <span class="as-compat-pill">E2B Python SDK</span>
+      <span class="as-compat-pill">E2B JavaScript SDK</span>
+      <span class="as-compat-pill">E2B CLI</span>
+      <span class="as-compat-pill">e2b-code-interpreter</span>
+      <span class="as-compat-pill">Custom templates</span>
+    </div>
+  </section>
+
+  <!-- Closing band -->
+  <section class="as-container as-section as-sbx__last">
+    <div class="as-community-band">
+      <div class="as-community-band__intro">
+        <h2 class="as-community-band__title">Run it on your cluster</h2>
+        <span class="as-community-band__sub">Open source. Issues and pull requests are welcome.</span>
+      </div>
+      <a href="{{ partial "doc-url.html" "docs/install.md" }}" class="as-community-band__item">
+        <span class="as-community-band__item-title">Install</span>
+        <span class="as-community-band__item-sub">Requirements and first sandbox</span>
+      </a>
+      <a href="{{ partial "doc-url.html" "docs/production.md" }}" class="as-community-band__item">
+        <span class="as-community-band__item-title">Production</span>
+        <span class="as-community-band__item-sub">Worker size, disk, placement</span>
+      </a>
+      <a href="https://github.com/agent-sandbox/agent-sandbox" target="_blank" rel="noopener" class="as-community-band__item">
+        <span class="as-community-band__item-title">GitHub</span>
+        <span class="as-community-band__item-sub">Source, releases and issues</span>
+      </a>
+    </div>
+  </section>
+</div>
+{{ range slice "js/hero-dither.js" "js/hero-scene.js" -}}
+{{ with resources.Get . -}}
+{{ if hugo.IsProduction -}}
+  {{ $js := . | minify | fingerprint -}}
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" crossorigin="anonymous"></script>
+{{ else -}}
+<script defer src="{{ .RelPermalink }}"></script>
+{{ end -}}
+{{ end -}}
+{{ end -}}

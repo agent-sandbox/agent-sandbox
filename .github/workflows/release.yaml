@@ -1,0 +1,40 @@
+name: Release
+
+# A tag like 2.0.1 or 2.1.0-rc.1 (no "v" prefix) publishes both images:
+#   ghcr.io/agent-sandbox/agent-sandbox:<tag>
+#   ghcr.io/agent-sandbox/agent-sandbox-worker:<tag>
+# A release tag (no "-") also moves :latest, which deploy/ uses.
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: make test
+      - run: make push VERSION=${{ github.ref_name }}
+      - if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          for i in agent-sandbox agent-sandbox-worker; do
+            docker tag ghcr.io/agent-sandbox/$i:${{ github.ref_name }} ghcr.io/agent-sandbox/$i:latest
+            docker push ghcr.io/agent-sandbox/$i:latest
+          done
