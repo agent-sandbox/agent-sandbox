@@ -100,7 +100,6 @@ footer {
   padding: 0;
   background: rgba(0, 17, 29, 0.88) !important;
   backdrop-filter: blur(12px);
-  border-bottom: 1px solid #00262e;
   position: static !important;
 
   @media (max-width: 767px) {
@@ -458,7 +457,7 @@ footer {
 
         > .td-sidebar-toc {
           order: 3;
-          padding-top: 36px !important;
+          padding-top: 0 !important;
         }
       }
     }
@@ -622,7 +621,7 @@ footer {
       background: #001e29;
       color: #ffd6a7 !important;
       font-weight: 500;
-      box-shadow: inset 2px 0 0 #bdff00;
+      box-shadow: inset 2px 0 0 #bdff00, inset -2px 0 0 #bdff00;
     }
   }
 }
@@ -633,8 +632,8 @@ footer {
 
   @supports (position: sticky) {
     position: sticky;
-    top: 120px;
-    height: calc(100vh - 140px);
+    top: 30px;
+    height: calc(100vh - 50px);
     overflow-y: auto;
   }
 
@@ -3095,7 +3094,7 @@ footer {
 .td-content blockquote {
   background: #001a26;
   border: 1px solid #00333b;
-  border-left: 3px solid #bdff00;
+  border-bottom: 3px solid #bdff00;
   border-radius: 10px;
   padding: 14px 18px;
   margin: 18px 0;

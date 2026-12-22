@@ -33,11 +33,6 @@
           "desc": "What Pool, Worker, Workerlet, ApiServer, WorkerScaler, Lease and the others are, how they relate, and how they work together."
         },
         {
-          "path": "docs/01-architecture.md",
-          "slug": "architecture",
-          "desc": "Components, deployment, key flows (create, data plane, delete)."
-        },
-        {
           "path": "docs/11-sandbox-lifecycle.md",
           "slug": "sandbox-lifecycle",
           "desc": "Sandbox records, timeout and idle timeout, lost sandboxes, events."
@@ -54,6 +49,11 @@
       "title": "Design",
       "description": "How scheduling, Workers, networking and scaling work inside.",
       "docs": [
+        {
+          "path": "docs/01-architecture.md",
+          "slug": "architecture",
+          "desc": "Components, deployment, key flows (create, data plane, delete)."
+        },
         {
           "path": "docs/02-scheduling-lease.md",
           "slug": "scheduling-lease",
