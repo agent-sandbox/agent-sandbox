@@ -3,7 +3,7 @@ name: Release
 # A tag like 2.0.1 or 2.1.0-rc.1 (no "v" prefix) publishes both images:
 #   ghcr.io/agent-sandbox/agent-sandbox:<tag>
 #   ghcr.io/agent-sandbox/agent-sandbox-worker:<tag>
-# A release tag (no "-") also moves :latest, which deploy/ uses.
+# Every tag, rc included, also moves :latest, which deploy/ uses.
 on:
   push:
     tags: ["[0-9]+.[0-9]+.[0-9]+*"]
@@ -32,8 +32,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: make test
       - run: make push VERSION=${{ github.ref_name }}
-      - if: ${{ !contains(github.ref_name, '-') }}
-        run: |
+      - run: |
           for i in agent-sandbox agent-sandbox-worker; do
             docker tag ghcr.io/agent-sandbox/$i:${{ github.ref_name }} ghcr.io/agent-sandbox/$i:latest
             docker push ghcr.io/agent-sandbox/$i:latest
