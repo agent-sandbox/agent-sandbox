@@ -1,10 +1,7 @@
 <div align="center">
   <h1>Agent-Sandbox</h1>
-
-  <img alt="agent-sandbox" src="./docs/imgs/hero.png" width="400px">
-
   <h3>One Deployment. Every sandbox your agent needs.</h3>
-
+<img alt="agent-sandbox" src="./docs/imgs/hero.png" width="800px">
   <p><b>🚀 Fast</b>: sandboxes created in milliseconds<br>
   <b>🤖 Easy for agents</b>: any agent can easily use it with the SDKs or CLI<br>
   <b>😎 Easy for admins</b>: simple to use, only Kubernetes 1.22+, installs with one <code>kubectl apply</code></p>
