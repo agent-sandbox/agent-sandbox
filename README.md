@@ -147,7 +147,6 @@ Simple to use, simple to run.
 - **Multi-tenant**: each API key owns its sandboxes and can list and manage only those.
 
 ## Architecture
-
 ```mermaid
 flowchart TD
     subgraph AGENTS["AI Agents"]
@@ -178,18 +177,16 @@ flowchart TD
 
     subgraph POOL["Worker pool"]
         direction LR
-        subgraph W1["Worker"]
+        subgraph W1["Worker A"]
             direction TB
             WL1(["Workerlet"]):::worker
-            S11[["Code Sandbox"]]:::sandbox
-            S12[["Browser Sandbox"]]:::sandbox
+            S12[["Code/Browser Sandbox"]]:::sandbox
             S13[["Service Sandbox"]]:::sandboxExt
         end
-        subgraph W2["Worker"]
+        subgraph W2["Worker B"]
             direction TB
             WL2(["Workerlet"]):::worker
-            S21[["Code Sandbox"]]:::sandbox
-            S22[["Custom Sandbox"]]:::sandbox
+            S22[["... / Custom Sandbox"]]:::sandbox
         end
     end
 
@@ -200,10 +197,8 @@ flowchart TD
     APIS -->|create / delete / proxy| WL2
     WS -.->|create / scale / replace Workers| K8S
     APIS -.->|sandbox records and events| K8S
-    WL1 --> S11
     WL1 --> S12
     WL1 --> S13
-    WL2 --> S21
     WL2 --> S22
 
     classDef agent fill:#f3f1ff,stroke:#7c6cf0,stroke-width:1.5px,color:#4c3fb8
@@ -228,7 +223,6 @@ flowchart TD
     linkStyle 2 stroke:#a99dff,stroke-width:1.5px
     linkStyle 3,4 stroke:#f59e0b,stroke-width:2px
     linkStyle 5,6 stroke:#326ce5,stroke-width:1.2px,stroke-dasharray: 4 3
-    linkStyle 7,8,9,10,11 stroke:#14b8a6,stroke-width:1.5px
 ```
 
 Each Worker runs many sandboxes, and each sandbox has its own kernel. The ApiServer creates sandboxes on Workers and proxies all sandbox traffic. The WorkerScaler keeps each Worker pool at its target size.
