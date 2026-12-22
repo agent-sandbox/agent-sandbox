@@ -1,4 +1,4 @@
-# Images need only these; 
+# Images need only these.
 *
 !bin/agent-sandbox
 !bin/workerlet
