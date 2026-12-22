@@ -18,7 +18,7 @@
 
 AI agents need a safe place to run code written by an LLM: one sandbox per user or per agent, created fast and in large numbers. Agent-Sandbox provides these sandboxes on your own Kubernetes cluster through the [E2B](https://e2b.dev/) API.
 
-### Why v2?
+### ✨ Why v2?
 
 v1 ([releases-v1.x](https://github.com/agent-sandbox/agent-sandbox/tree/releases-v1.x)) runs one Pod for each sandbox. This design has two limits:
 
