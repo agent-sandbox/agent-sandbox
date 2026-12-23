@@ -31,21 +31,21 @@ v2 is a new design. Each sandbox has its own kernel, and many sandboxes run insi
 Node ─► Worker (Workerlet) ─► sandbox, sandbox, ...
 ```
 
-v2 creates each sandbox inside a running Worker. Creation needs no Pod scheduling and no network setup, and template images are cached on the Workers. The design is inspired by [Agent Substrate](https://github.com/agent-substrate/substrate). v2 keeps from v1 the E2B API, templates, SDK setup, Kubernetes as the only dependency, and support for older clusters and kernels.
+v2 creates each sandbox inside a running Worker. Creation needs no Pod scheduling and no network setup, and template images are cached on the Workers. The design is inspired by [Agent-Substrate](https://github.com/agent-substrate/substrate). v2 keeps from v1 the E2B API, templates, SDK setup, Kubernetes as the only dependency, and support for older clusters and kernels.
 
 ### Compared with other sandbox projects
 
 There are two common ways to run sandboxes on Kubernetes:
 
 - **Kubernetes-native**: a CRD and a controller create one Pod for each sandbox.
-- **Self-scheduling**: the project runs its own system to create sandboxes, such as [Agent Substrate](https://github.com/agent-substrate/substrate).
+- **Self-scheduling**: the project runs its own system to create sandboxes.
 
 <table>
   <tr>
     <th></th>
-    <th colspan="2">Agent-Sandbox v2<br>Self-scheduling</th>
+    <th colspan="2">Agent-Sandbox v2<br>(Self-scheduling)</th>
     <th colspan="2">Kubernetes-native<br>(one Pod per sandbox)</th>
-    <th colspan="2">Self-scheduling<br>(e.g. Agent Substrate)</th>
+    <th colspan="2">Self-scheduling<br>(e.g. Agent-Substrate)</th>
   </tr>
   <tr>
     <td><b>Create time</b></td>
