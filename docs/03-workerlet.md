@@ -152,6 +152,53 @@ Sandbox cgroup settings match kubelet (§6):
 - Released on create failure, sandbox exit and delete.
 - Every change increments `observedAt`, a monotonic counter: sandbox admission and release, and any change of the status's image part (cache usage, cached or skipped images). With `bootTime` it orders statuses, so a newer one replaces the Worker Lease ([02](02-scheduling-lease.md)).
 
+### 4.1 Why capacity counts requests
+
+A Worker holds many sandboxes, and most of them are idle most of the time. Counting requests lets each template choose its own overcommit: the default `base` template requests 250m CPU with a 1 CPU limit, so four fit in 1 CPU of allocatable capacity (if memory allows). The scheduler sees this overcommit, because `allocated` is in requests, and the rule is the one users know from K8s.
+
+Agent Substrate counts limits instead (its gVisor worker, as of November 2026):
+
+| | Agent Substrate | Agent-Sandbox |
+|---|---|---|
+| Worker capacity | Pod **limit** − reserved | Pod **request** − reserved |
+| Counted per sandbox | its limit | its request |
+| Where CPU is overcommitted | on the node: Worker Pod request < limit | inside the Worker: sandbox request < limit |
+| Overcommit ratio set by | the pool, one ratio for all its actors | each template |
+| Visible to its scheduler | no | yes |
+| A template author sets | limits | requests and limits |
+| Reserved by default | 64Mi memory | 1 CPU / 4Gi |
+
+Example: a Substrate Worker Pod with a 250m CPU request and a 1 CPU limit reports 1 CPU of capacity. Four such Pods take 1 CPU of the node's requests and may use up to 4 CPUs. When the node is busy, each may get only about 250m, while Substrate still counts 1 CPU for each.
+
+Trade-offs:
+- Counting limits is simpler for template authors (one number), and sandboxes in one Worker do not overcommit each other. It suits small Workers that hold one or a few sandboxes.
+- Counting requests asks template authors for two numbers. In return, one large Worker can hold many mostly idle sandboxes, with the overcommit chosen per template.
+
+With Worker Pod request = limit (recommended, §2), CPU is overcommitted in one place only, inside the Worker. Setting the Worker's CPU request below its limit does not add room for sandboxes here: it lowers `allocatable`.
+
+### 4.2 Memory pressure and eviction
+
+Memory limits may overcommit, so sandboxes can together reach the cap of `sandboxes/`. The kernel then OOM-kills in any of them, also in one within its request: guest memory lives in gVisor's memory file and is in no process's resident memory, so the kernel cannot tell which sandbox uses the most. `oom_score_adj` does not help on every kernel (`vm.oom_kill_largest_task=1` ignores it). So Workerlet acts before the kernel, as the kubelet does with Pods.
+
+Every second it reads the memory of `sandboxes/`, without the page cache of files, which the kernel can reclaim (`pkg/workerlet/eviction.go`):
+
+| Available memory | What happens |
+|---|---|
+| below the threshold: `WORKERLET_EVICTION_MEMORY_AVAILABLE_PERCENT` (default 5) of the cap | memory pressure starts. New sandboxes are refused with `InsufficientCapacity`. The running sandbox that is furthest above its memory request is evicted, one per check, until the threshold is met |
+| between the threshold and twice the threshold | pressure continues if it was on; nothing is evicted |
+| twice the threshold or more | pressure ends |
+
+- **Memory request is what a sandbox can count on; the limit is what it may use while the Worker has memory to spare.** A sandbox within its request is never evicted. If none is above its request, nothing is evicted.
+- The whole sandbox is removed, not one process: the cgroup gives the memory of a sandbox, and gVisor hides which guest process holds it.
+- `MemoryPressure` in `unschedulableReasons` of WorkerStatus tells the control plane. The Worker stays `ready` and is not cordoned ([06 §3.2](06-workerscaler.md)). The scheduler skips the Worker ([02 §5.1](02-scheduling-lease.md)) and WorkerScaler counts it as full, so the pool grows ([06 §3.2](06-workerscaler.md)).
+- What the user sees: [08 §2.5](08-failure-modes.md).
+
+**Why every second.** The kubelet checks every 10 s, but it has the kernel's OOM killer as a usable fallback; here the kernel picks the wrong sandbox. The interval and the threshold together set how fast memory may grow before a check comes too late. On a Worker with 100 GiB for sandboxes the default 5% is 5 GiB: at 10 s, 0.5 GiB/s from all sandboxes together would use it up, which a single sandbox can reach; at 1 s it takes 5 GiB/s. The cost is small: a check reads two cgroup files of `sandboxes/` (about 15 µs measured on an idle Worker), and the sandboxes one by one only below the threshold. On a small Worker the threshold is small too: raise the percentage there.
+
+Limits of this mechanism: a sandbox that uses up the remaining memory within one second still reaches the cap, and the kernel OOM-kills as before. For sandboxes that must never be killed for others, set memory request = limit in **every** template that runs on the Worker.
+
+CPU has no such state: a busy CPU slows sandboxes down and recovers by itself.
+
 ## 5. Create flow
 
 ```
@@ -160,7 +207,7 @@ Sandbox cgroup settings match kubelet (§6):
 3. Image: acquire and pin (§6.1; image missing / no access / bad reference -> 400 InvalidArgument, otherwise 500)
 4. Network: allocate IP, create netns and veth, configure addresses and routes, write resolv.conf/hosts   [04]
 5. Directories /var/lib/agent-sandbox/sandboxes/<id>/{bundle,overlay}; write the OCI bundle (§6)
-6. runsc create (stdout/stderr to the output file, -pid-file) -> runsc start; start exit watcher
+6. runsc create (stdout/stderr to the output file, -pid-file) -> runsc start (10s timeout each); start exit watcher
 7. Wait for envd: poll <sandbox IP>:49983/health (timeout 10s)
 8. POST envd /init {envVars, accessToken} (also sends the X-Access-Token header for envd 0.2.10)
 9. Wait for the template's readyPorts ([config reference](config/README.md))
@@ -170,6 +217,8 @@ On any failure: roll back in reverse (runsc delete -force, remove network, remov
 ```
 
 If the sandbox is deleted, or exits by itself (e.g. the entrypoint exits immediately), during creation, the pending waits (image, envd, ports) are cancelled at once and create returns `sandbox was deleted while being created` or `sandbox exited while being created` instead of timing out.
+
+`runsc create` and `runsc start` are not interrupted when the request ends or the sandbox is deleted: a runsc killed halfway can leave the sentry and gofer running with no state for `runsc delete` to find them. Workerlet lets the running call finish (well under a second as a rule), then deletes the sandbox. A delete that arrives during creation waits for this, and the capacity is released only afterwards. So a create either ends with a running, admitted sandbox, or with nothing left and its capacity released.
 
 Each create (success or failure) logs one Info line with per-step durations:
 
@@ -213,7 +262,7 @@ runsc invocations:
 | global | `--root=/run/agent-sandbox/runsc --host-settings=ignore --network=sandbox --overlay2=root:dir=... --log-format=json` |
 | create | `--bundle <b> --pid-file <f> <id>` (`--cpu-num-from-quota` is a global flag and on by default: guest CPU count follows the quota) |
 | start | `<id>` |
-| delete | `-force <id>` with a 10s timeout (`runsc kill` can hang on a stuck sandbox). On failure Workerlet SIGKILLs the sandbox main process (after checking its start time to guard against PID reuse) so it stops using CPU and memory; leftover runsc state is cleaned on the next Workerlet restart |
+| delete | `-force <id>` with a 10s timeout (`runsc kill` can hang on a stuck sandbox). On failure Workerlet SIGKILLs the sandbox main process (after checking its start time to guard against PID reuse) so it stops using CPU and memory; leftover runsc state is cleaned on the next Workerlet restart. Last, Workerlet kills every process still in the sandbox's cgroup and removes the cgroup (`KillSandbox` in `pkg/workerlet/cgroup`), which also covers processes runsc has no state for |
 
 Every runsc process gets `GOMAXPROCS=<Pod CPU limit, rounded>`: otherwise the Go runtime sizes for all host CPUs and is heavily throttled in a small Pod on a many-core node (e.g. `runsc create` about 5s vs 0.2s with the setting on a 384-core node).
 
@@ -286,7 +335,7 @@ Notes:
 - Exit watcher: one goroutine per sandbox checks every second whether the sandbox main process (`runsc-sandbox`, from the pid file written by `runsc create`) is alive, comparing its start time to guard against PID reuse. On exit it runs the same cleanup as delete and releases admission. The main process exits about 0.5s after the sandbox init exits; Workerlet notices within about 1s.
   - `runsc wait` is used only when the pid file cannot be read; otherwise it would keep a ~10MiB process per sandbox in Workerlet's cgroup.
   - Only "process gone" (ENOENT/ESRCH) or "start time changed" counts as exit; other read errors (e.g. temporarily out of file descriptors) log a warning and retry next second.
-- Exit reason: on exit Workerlet first reads the sandbox cgroup's OOM-kill count (v1 `memory.oom_control`, v2 `memory.events` `oom_kill`), then cleans up, and remembers "exited / oom_killed + time" in memory for 1 hour. During that time requests for it return NotFound with an `exit` field (data plane: response header `X-Agent-Sandbox-Exit`), which the ApiServer uses to state the reason in events ([11 §3.6](11-sandbox-lifecycle.md)). A memory overrun ends either one guest process or the whole sandbox (§7); only the second is an exit.
+- Exit reason: on exit Workerlet first reads the sandbox cgroup's OOM-kill count (v1 `memory.oom_control`, v2 `memory.events` `oom_kill`), then cleans up, and remembers "exited / oom_killed + time" in memory for 1 hour. An eviction (§4.2) is remembered the same way, as `evicted`. During that time requests for it return NotFound with an `exit` field (data plane: response header `X-Agent-Sandbox-Exit`), which the ApiServer uses to state the reason in events ([11 §3.6](11-sandbox-lifecycle.md)). A memory overrun ends either one guest process or the whole sandbox (§7); only the second is an exit.
 - Timeouts: **Workerlet keeps no timers.** timeout and idle-timeout are enforced by the ApiServer, which calls Workerlet to delete ([11 §3.4–3.5](11-sandbox-lifecycle.md)). When a sandbox exits by itself Workerlet cleans up and releases capacity without notifying the ApiServer, which finds out on next access ([11 §3.6](11-sandbox-lifecycle.md)).
 - Delete is idempotent: unknown sandbox returns 404.
 - Cleanup is independent of the deleting request: if the caller disconnects or times out, cleanup still completes. If any step fails (runsc, network, directories), Workerlet logs `sandbox removed, teardown incomplete` (Warn) and still releases capacity (otherwise it would leak forever); leftovers are cleaned on the next restart.

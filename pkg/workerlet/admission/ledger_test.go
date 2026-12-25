@@ -2,6 +2,8 @@ package admission
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -97,6 +99,33 @@ func TestMaxSandboxes(t *testing.T) {
 	c.MaxSandboxes = 3
 	if n := fill(t, New(c), size(10, 100, 10, 100)); n != 3 {
 		t.Fatalf("admitted %d, want 3", n)
+	}
+}
+
+// New sandboxes are refused while any reason is set; each is reported.
+func TestUnschedulable(t *testing.T) {
+	l := New(worker())
+	small := size(10, 100, 10, 100)
+	at := l.Status().ObservedAt
+	if !l.SetUnschedulable("A", true) || l.SetUnschedulable("A", true) || !l.SetUnschedulable("B", true) {
+		t.Fatal("SetUnschedulable must report changes only")
+	}
+	st := l.Status()
+	if !slices.Equal(st.UnschedulableReasons, []string{"A", "B"}) || st.ObservedAt != at+2 {
+		t.Fatalf("status %+v", st)
+	}
+	l.SetUnschedulable("A", false)
+	if err := l.Reserve("x", small); !workerapi.IsReason(err, workerapi.ReasonInsufficientCapacity) || !strings.Contains(err.Error(), "B") {
+		t.Fatalf("one reason left: %v", err)
+	}
+	if !slices.Equal(st.UnschedulableReasons, []string{"A", "B"}) {
+		t.Fatalf("an earlier status changed: %v", st.UnschedulableReasons)
+	}
+	if !l.SetUnschedulable("B", false) || l.SetUnschedulable("B", false) || len(l.Status().UnschedulableReasons) != 0 {
+		t.Fatal("not cleared")
+	}
+	if err := l.Reserve("x", small); err != nil {
+		t.Fatal(err)
 	}
 }
 

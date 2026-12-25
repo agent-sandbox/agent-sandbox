@@ -191,6 +191,12 @@ func (l *lifecycle) publishScan(ctx context.Context, sc LifecycleScan) {
 	}
 }
 
+// deleteTimeout bounds one delete call to a Workerlet, instead of
+// workerTimeout: it answers once the sandbox's processes are gone. Usually
+// well under 0.1s; up to about 15s when runsc delete hangs (e.g. GiBs of file
+// data not on disk yet) and the leftovers are killed (docs/03-workerlet.md §6).
+const deleteTimeout = 20 * time.Second
+
 // kill deletes a sandbox: on its Worker (when routable), then its record;
 // updates the Worker's capacity and records the event. A sandbox already
 // gone (its Worker is not there, or answers "no such sandbox") is recorded
@@ -206,7 +212,7 @@ func (l *lifecycle) kill(ctx context.Context, r *SandboxRecord, reason string, s
 	// Not routable (not Running, or no IP): only the record is left to
 	// delete, as before.
 	if w.Routable() {
-		c, cancel := context.WithTimeout(ctx, s.conf().WorkerTimeout.Duration)
+		c, cancel := context.WithTimeout(ctx, deleteTimeout)
 		err := s.client.Delete(c, w.Endpoint(), r.SandboxID)
 		cancel()
 		if workerapi.IsReason(err, workerapi.ReasonNotFound) {
@@ -273,14 +279,14 @@ func (l *lifecycle) lost(ctx context.Context, r *SandboxRecord, detail, exit str
 // it ended when its Workerlet remembers (exit), else a plain "not found".
 func goneMessage(id, exit string) string {
 	if exit != "" {
-		return "sandbox " + id + " exited on its own (" + exit + ")"
+		return workerapi.ExitMessage(id, exit)
 	}
 	return "sandbox " + id + " not found"
 }
 
 // lostOnAccess handles a sandbox found missing while serving a request:
 // its Worker is not there, or answered "no such sandbox" (detail). exit is
-// how it ended when the Workerlet still remembers (exited, oom_killed).
+// how it ended when the Workerlet still remembers (exited, oom_killed, evicted).
 func (l *lifecycle) lostOnAccess(id, detail, exit string) {
 	// Only IDs with a record (the cache first: data-plane requests carry no
 	// API key, so arbitrary IDs must not each cost a Kubernetes API call).

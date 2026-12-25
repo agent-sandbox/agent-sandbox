@@ -110,8 +110,7 @@ func main() {
 	// Cap the sandboxes' parent cgroup only after Cleanup removed leftover
 	// sandboxes: a cap below their usage would fail (EBUSY/EINVAL on v1).
 	if cfg.Runtime == "runsc" {
-		c := cfg.Capacity
-		sbxCPU, sbxMem := c.CPULimitMilli-c.ReservedCPUMilli, c.MemoryLimitMiB-c.ReservedMemoryMiB
+		sbxCPU, sbxMem := cfg.Capacity.SandboxLimits()
 		if err := cgroup.LimitSandboxes(cgMounts, cgVersion, sbxCPU, sbxMem); err != nil {
 			fatal("limit sandboxes cgroup", err)
 		}
@@ -125,6 +124,10 @@ func main() {
 	}
 	safe.Go("rotateLogs", func() { rotateLogs(ctx, mgr, cfg.SandboxLogMaxMiB<<20) })
 	safe.Go("workerMetrics", func() { mgr.RunWorkerMetrics(ctx) })
+
+	if cfg.Runtime == "runsc" && cfg.Capacity.EvictionMemoryAvailablePercent > 0 {
+		safe.Go("memoryEviction", func() { mgr.RunMemoryEviction(ctx) })
+	}
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: workerlet.NewHandler(mgr, prefetch, token), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -140,6 +143,7 @@ func main() {
 		"podCPU", fmt.Sprintf("%dm/%dm", c.CPURequestMilli, c.CPULimitMilli),
 		"podMemoryMiB", fmt.Sprintf("%d/%d", c.MemoryRequestMiB, c.MemoryLimitMiB),
 		"reserved", fmt.Sprintf("%dm/%dMiB", c.ReservedCPUMilli, c.ReservedMemoryMiB),
+		"evictionMemoryAvailablePercent", c.EvictionMemoryAvailablePercent,
 		"goMemoryLimitMiB", debug.SetMemoryLimit(-1)>>20, "sandboxOOMScoreAdj", runtime.SandboxOOMScoreAdj, "sandboxSysAdmin", cfg.SandboxSysAdmin, "allowSuid", cfg.AllowSuid)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fatal("serve", err)

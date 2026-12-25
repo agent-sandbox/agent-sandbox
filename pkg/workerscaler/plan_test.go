@@ -449,3 +449,27 @@ func TestStaleNotReadyOutdatedDeleted(t *testing.T) {
 		t.Fatalf("stale %v", names(p.stale))
 	}
 }
+
+// A Worker that refuses new sandboxes counts as full, whatever the reason: the
+// pool grows although the requests alone would fit.
+func TestUnschedulableCountsAsFull(t *testing.T) {
+	a := worker("a", 2) // 20%
+	if p := planFor([]*registry.Worker{a}, pool(), nil); p.create != 0 {
+		t.Fatalf("schedulable: create %d", p.create)
+	}
+	for _, reasons := range [][]string{
+		{workerapi.UnschedulableMemoryPressure},
+		{"SomeLaterReason"},
+		{workerapi.UnschedulableMemoryPressure, "SomeLaterReason"}, // counted once
+	} {
+		a.Status.UnschedulableReasons = reasons
+		v := classify([]*registry.Worker{a})
+		p := makePlan(v, pool(), map[string]time.Time{}, now)
+		if want := "(1 counted as full: " + strings.Join(reasons, ", ") + ")"; p.desired != 2 || p.create != 1 || !strings.Contains(p.reason, want) {
+			t.Fatalf("%v: desired %d create %d (%s)", reasons, p.desired, p.create, p.reason)
+		}
+		if v.allocated != a.Status.Allocated { // reported as is
+			t.Fatalf("allocated %+v", v.allocated)
+		}
+	}
+}

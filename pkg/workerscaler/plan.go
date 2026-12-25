@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/agent-sandbox/agent-sandbox/pkg/apiserver/registry"
@@ -32,6 +34,13 @@ type poolView struct {
 	deleting    int
 	allocatable workerapi.Resources // Σ over ready
 	allocated   workerapi.Resources // Σ over ready
+	// unusable: free capacity of ready Workers that refuse new sandboxes for
+	// now, whatever the reason (the scheduler skips them too). Counted as used
+	// when sizing the pool, so each such Worker counts as full. refusing: how
+	// many; refusingWhy: their reasons, sorted, each once.
+	unusable    workerapi.Resources
+	refusing    int
+	refusingWhy []string
 	perWorker   workerapi.Resources // average allocatable of a ready Worker
 	// waiting: requests of creates that found no room and wait for capacity;
 	// demand on top of allocated (scale up for them, from zero too).
@@ -57,10 +66,17 @@ func classify(ws []*registry.Worker) poolView {
 			v.ready = append(v.ready, w)
 			v.allocatable = v.allocatable.Add(w.Status.Allocatable)
 			v.allocated = v.allocated.Add(w.Status.Allocated)
+			if why := w.Status.UnschedulableReasons; len(why) > 0 {
+				v.refusing++
+				v.refusingWhy = append(v.refusingWhy, why...)
+				v.unusable = v.unusable.Add(w.Status.Free())
+			}
 		default:
 			v.pending = append(v.pending, w)
 		}
 	}
+	slices.Sort(v.refusingWhy)
+	v.refusingWhy = slices.Compact(v.refusingWhy)
 	if n := int64(len(v.ready)); n > 0 {
 		a := v.allocatable
 		v.perWorker = workerapi.Resources{CPUMilli: a.CPUMilli / n, MemoryMiB: a.MemoryMiB / n, Sandboxes: a.Sandboxes / n}
@@ -99,6 +115,7 @@ func targetOf(pool *config.WorkerPool) int {
 // desired is how many active (ready + pending) Workers the pool needs: enough
 // that allocated requests stay within the target utilization and the free
 // capacity stays above minFree, in every dimension; at least minWorkers.
+// Workers that refuse new sandboxes count as full.
 // The second value says which rule decided it.
 func desired(v poolView, pool *config.WorkerPool) (int, string) {
 	n, why := pool.MinWorkers, fmt.Sprintf("minWorkers %d", pool.MinWorkers)
@@ -113,7 +130,7 @@ func desired(v poolView, pool *config.WorkerPool) (int, string) {
 		}
 		return n, why
 	}
-	used := v.allocated.Add(v.waiting)
+	used := v.allocated.Add(v.unusable).Add(v.waiting)
 	target := int64(targetOf(pool))
 	type dim struct {
 		name      string
@@ -139,6 +156,9 @@ func desired(v poolView, pool *config.WorkerPool) (int, string) {
 				n, why = k, fmt.Sprintf("%s minFree %d", d.name, d.floor)
 			}
 		}
+	}
+	if v.refusing > 0 {
+		why += fmt.Sprintf(" (%d counted as full: %s)", v.refusing, strings.Join(v.refusingWhy, ", "))
 	}
 	return n, why
 }

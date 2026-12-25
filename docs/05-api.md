@@ -385,10 +385,11 @@ Create and delete responses carry no `WorkerStatus`.
 | `allocatable` | `{cpuMilli, memoryMiB, sandboxes}`: Pod requests − reserved; `sandboxes` is the count limit |
 | `allocated` | Sum of sandbox requests |
 | `maxLimit` | Per-sandbox limit cap: Pod limits − reserved (`sandboxes` unused) |
+| `unschedulableReasons` | Why the Workerlet refuses new sandboxes for now; left out when it takes them. `MemoryPressure`: the sandboxes' memory is almost used up ([03 §4.2](03-workerlet.md)) |
 | `images` | Cached template images (as referenced), most recently used first, up to 50; the scheduler prefers Workers that have the image |
 | `bootTime` | Workerlet process start (RFC3339); sandboxes created before it are gone |
 | `imageCache` | `{usedBytes, maxBytes, skipped[]}`: image cache usage; `skipped` = template images not pre-pulled because the cache is full |
-| `observedAt` | Incremented on each change within the process (capacity, image cache); with `bootTime` orders two statuses |
+| `observedAt` | Incremented on each change within the process (capacity, unschedulable reasons, image cache); with `bootTime` orders two statuses |
 
 **WorkerMetrics** (`GET /internal/v1/worker/metrics`)
 
@@ -411,7 +412,7 @@ Workerlet samples the Worker every 10 s and returns the latest sample; CPU and n
 |---|---|
 | `seq` | Increments from 1 within the Workerlet process |
 | `time` | When it happened |
-| `kind` | `sandbox_oom_killed`, `sandbox_exited`, `teardown_incomplete`, `image_cache_full`, `image_prefetch_failed` |
+| `kind` | `sandbox_oom_killed`, `sandbox_evicted`, `sandbox_exited`, `teardown_incomplete`, `image_cache_full`, `image_prefetch_failed` |
 | `sandboxID` / `image` / `message` | When applicable |
 
 ### 4.4 Examples
@@ -459,7 +460,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "$H" $W/proxy/<sandboxID>/49983/heal
 
 ### 4.5 Errors
 
-Body `{"reason": "<Reason>", "message": "<text>", "exit": "<optional>"}`. `exit` appears only on NotFound when the sandbox exited on its own within the last hour: `exited` or `oom_killed`. A data-plane proxy 404 also carries headers `X-Agent-Sandbox-Error` and `X-Agent-Sandbox-Exit`. ApiServer decides by `reason` only, never by status code, so a proxy's response with the same code is not misread.
+Body `{"reason": "<Reason>", "message": "<text>", "exit": "<optional>"}`. `exit` appears only on NotFound when the sandbox exited on its own or was evicted within the last hour: `exited`, `oom_killed` or `evicted`. A data-plane proxy 404 also carries headers `X-Agent-Sandbox-Error` and `X-Agent-Sandbox-Exit`. ApiServer decides by `reason` only, never by status code, so a proxy's response with the same code is not misread.
 
 | reason | HTTP | ApiServer action | Example message |
 |---|---|---|---|
@@ -555,6 +556,7 @@ Example (abridged):
 | `plan` | What the next check will do: `steady`, `create 1`, `cordon <name>`, `delete <name>`, `uncordon <name>`, `cleanup <name>`, `capped by maxWorkers`; during template rollover `retire <name>`, `create 1 (replaces outdated <name>)`, `template rollover waits for room under maxWorkers` |
 | `templateHash` | Hash of the pool's current podTemplate; each Worker has its own `templateHash`, old ones flagged `outdated: true` ([06 §8](06-workerscaler.md)) |
 | `workerList[].state`, `created` | State as counted in [06 §3.2](06-workerscaler.md) (`ready`, `pending`, `cordoned`, `failed`, `deleting`); the Pod's creation time |
+| `workerList[].unschedulableReasons` | Why the Worker refuses new sandboxes for now (e.g. `MemoryPressure`), from its Lease status; left out when it takes them. `state` stays `ready` ([06 §3.2](06-workerscaler.md)) |
 | `workerList[].imageCache`, `images` | From the Worker's Lease status: image cache usage and the cached images, most recently used first (up to 50) |
 | `workerList[].emptyFor` | How long the Worker has been empty; reaching `scaleDownUnneededTime` reclaims it |
 | `recentActions` | The last 100 actions of the leader (create, cordon, uncordon, retire, delete, cleanup), oldest first, with `error` on failure. Kept in the state Lease, so a leader change or restart does not lose them |

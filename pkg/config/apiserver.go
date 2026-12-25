@@ -49,7 +49,7 @@ type Server struct {
 type Runtime struct {
 	LogLevel string `json:"logLevel"`
 
-	WorkerTimeout Duration `json:"workerTimeout"` // per internal request, except create
+	WorkerTimeout Duration `json:"workerTimeout"` // per internal request, except create and delete
 	// CreateTimeout bounds a whole create: waiting for capacity (a new
 	// Worker), the image pull, the sandbox start and its ready ports.
 	CreateTimeout Duration `json:"createTimeout"`

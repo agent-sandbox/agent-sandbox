@@ -23,17 +23,28 @@ const (
 type Error struct {
 	Reason  Reason `json:"reason"`
 	Message string `json:"message"`
-	// Exit is set on NotFound for a sandbox that exited on its own a short
-	// while ago (ExitExited, ExitOOMKilled); empty for one that never existed
+	// Exit is set on NotFound for a sandbox that exited on its own or was
+	// evicted a short while ago (ExitExited, ...); empty for one that never existed
 	// or was deleted.
 	Exit string `json:"exit,omitempty"`
 }
 
-// Exit values: how a sandbox that exited on its own ended.
+// Exit values: how a sandbox that nobody deleted ended.
 const (
 	ExitExited    = "exited"     // its main process (or the sandbox) ended
 	ExitOOMKilled = "oom_killed" // its cgroup hit the memory limit and the kernel killed it
+	// The Workerlet removed it: the Worker was short of memory and the
+	// sandbox used more than its memory request.
+	ExitEvicted = "evicted"
 )
+
+// ExitMessage says how sandbox id ended.
+func ExitMessage(id, exit string) string {
+	if exit == ExitEvicted {
+		return "sandbox " + id + " was evicted: its Worker was short of memory and it used more than its memory request"
+	}
+	return "sandbox " + id + " exited on its own (" + exit + ")"
+}
 
 // ExitOf returns the Exit of a Workerlet error ("" if none).
 func ExitOf(err error) string {

@@ -1,6 +1,10 @@
 package cgroup
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -23,5 +27,37 @@ func TestParseMountinfo(t *testing.T) {
 	}
 	if Version([]Mount{{FSType: "cgroup2"}}) != 2 || Version(nil) != 0 {
 		t.Fatal("version detection")
+	}
+}
+
+func TestKillSandbox(t *testing.T) {
+	root := t.TempDir()
+	mounts := []Mount{{Point: root, FSType: "cgroup"}}
+	if n, err := KillSandbox(mounts, "sbx-gone"); n != 0 || err != nil {
+		t.Fatalf("missing cgroup: %d %v", n, err)
+	}
+	for _, name := range []string{"", "..", "a/b"} {
+		if _, err := KillSandbox(mounts, name); err == nil {
+			t.Errorf("name %q accepted", name)
+		}
+	}
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, SandboxParent, "sbx-a")
+	os.MkdirAll(dir, 0o755)
+	// 0 is a process of another PID namespace: must be skipped.
+	os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte("0\n"+strconv.Itoa(cmd.Process.Pid)+"\n"), 0o644)
+	go func() { // as cgroupfs: the cgroup can be removed once its processes are gone
+		cmd.Wait()
+		os.Remove(filepath.Join(dir, "cgroup.procs"))
+	}()
+	n, err := KillSandbox(mounts, "sbx-a")
+	if n != 1 || err != nil {
+		t.Fatalf("got %d %v, want 1 process killed", n, err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("cgroup still there: %v", err)
 	}
 }

@@ -15,7 +15,7 @@ None.
 
 ## Workerlet (agent-sandbox-worker)
 
-Workerlet reads no file and takes no flags: every setting is an environment variable of the `workerlet` container, set in the pool's `podTemplate` like any other K8s workload (`env:` of the container). Unset or empty means the default. Variables are read once at startup, and they are part of the `podTemplate`, so changing one rolls the pool's Workers ([06 §8](../06-workerscaler.md)). A wrongly typed value (`WORKERLET_IMAGE_CACHE_MAX_GIB=lots`) stops Workerlet at startup with the variable named; whether a value makes sense (a negative cache size, say) is not checked. Booleans are `true` / `false`; durations are Go durations (`10s`, `5m`).
+Workerlet reads no file and takes no flags: every setting is an environment variable of the `workerlet` container, set in the pool's `podTemplate` like any other K8s workload (`env:` of the container). Unset or empty means the default. Variables are read once at startup, and they are part of the `podTemplate`, so changing one rolls the pool's Workers ([06 §8](../06-workerscaler.md)). A wrongly typed value (`WORKERLET_IMAGE_CACHE_MAX_GIB=lots`) stops Workerlet at startup with the variable named; whether a value makes sense (a negative cache size, say) is not checked, unless noted below. Booleans are `true` / `false`; durations are Go durations (`10s`, `5m`).
 
 ```json
 "env": [
@@ -58,6 +58,7 @@ Capacity works as in the Kubernetes scheduler: the sum of sandbox requests stays
 | `WORKERLET_READY_PORTS_WAIT` | `1m` | How long a create then waits for the template's `readyPorts` to accept connections |
 | `WORKERLET_MAX_SANDBOXES` | `1000` | Most sandboxes on one Worker |
 | `WORKERLET_RESERVED_CPU_MILLI` / `WORKERLET_RESERVED_MEMORY_MIB` | `1000` / `4096` | CPU and memory kept for the Workerlet itself (and the runsc commands it runs); sandboxes cannot use them. The Workerlet's Go soft memory limit is 75% of the reserved memory |
+| `WORKERLET_EVICTION_MEMORY_AVAILABLE_PERCENT` | `5` | Memory eviction threshold: when less than this percentage of the sandboxes' memory (Pod limit − reserve) is available, the Workerlet refuses new sandboxes and evicts the sandbox that is furthest above its memory request. The refusal ends when twice the threshold is available. An integer from 0 to 25, checked at startup; `0` turns it off ([03 §4.2](../03-workerlet.md)) |
 
 ### Sandboxes
 

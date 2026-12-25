@@ -90,3 +90,15 @@ func TestLimitsMustFitWorkerLimits(t *testing.T) {
 		t.Fatalf("got %v, want ErrNoCapacity", err)
 	}
 }
+
+func TestSkipsUnschedulable(t *testing.T) {
+	s := New(MostAllocated, 1)
+	low := cand("low", 6144)
+	low.Status.UnschedulableReasons = []string{workerapi.UnschedulableMemoryPressure}
+	if got, err := s.Pick([]Candidate{low, cand("b", 1024)}, Request{Cost: oneGi}); err != nil || got != "b" {
+		t.Fatalf("got %q %v, want b", got, err)
+	}
+	if _, err := s.Pick([]Candidate{low}, Request{Cost: oneGi}); !errors.Is(err, ErrNoCapacity) {
+		t.Fatalf("got %v, want ErrNoCapacity", err)
+	}
+}

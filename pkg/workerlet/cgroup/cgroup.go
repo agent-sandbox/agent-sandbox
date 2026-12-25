@@ -14,7 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -110,6 +112,58 @@ func RemoveLeaves(mounts []Mount, prefix string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// killTimeout bounds how long KillSandbox waits for killed processes to exit.
+const killTimeout = 5 * time.Second
+
+// KillSandbox kills every process left in the cgroup of one sandbox
+// (SandboxParent/<name>) and removes the cgroup, in every hierarchy. It
+// returns how many processes it found; normally runsc has removed the cgroup
+// and there is nothing to do.
+func KillSandbox(mounts []Mount, name string) (int, error) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return 0, fmt.Errorf("invalid sandbox cgroup name %q", name)
+	}
+	found := map[int]bool{}
+	deadline := time.Now().Add(killTimeout)
+	for wait := 5 * time.Millisecond; ; wait = min(wait*2, 200*time.Millisecond) {
+		var errs []error
+		for _, m := range mounts {
+			dir := filepath.Join(m.Point, SandboxParent, name)
+			procs, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENODEV) { // else: removed
+				errs = append(errs, err)
+			}
+			for _, f := range bytes.Fields(procs) {
+				// 0 is a process outside this PID namespace; never signal it
+				// (kill(0) is our own process group).
+				pid, err := strconv.Atoi(string(f))
+				if err != nil || pid <= 1 {
+					continue
+				}
+				found[pid] = true
+				if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+					errs = append(errs, fmt.Errorf("kill %d: %w", pid, err))
+				}
+			}
+			// v2 since Linux 5.14: all at once, including processes forked
+			// meanwhile. Elsewhere the next round catches those.
+			if err := writeExisting(filepath.Join(dir, "cgroup.kill"), []byte("1")); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENODEV) {
+				errs = append(errs, err)
+			}
+			if err := removeTree(dir); err != nil {
+				errs = append(errs, err) // EBUSY until the killed processes are gone
+			}
+		}
+		if len(errs) == 0 {
+			return len(found), nil
+		}
+		if time.Now().After(deadline) {
+			return len(found), errors.Join(errs...)
+		}
+		time.Sleep(wait)
+	}
 }
 
 // removeTree rmdirs a cgroup and its children, deepest first (cgroupfs only

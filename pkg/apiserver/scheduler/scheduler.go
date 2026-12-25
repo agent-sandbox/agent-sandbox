@@ -100,6 +100,9 @@ func (s *Scheduler) Pick(cands []Candidate, req Request) (string, error) {
 		if req.Exclude[c.Name] || !req.Limits.LimitsWithin(c.Status.MaxLimit) {
 			continue
 		}
+		if len(c.Status.UnschedulableReasons) > 0 {
+			continue // its Workerlet refuses new sandboxes
+		}
 		allocated := c.Status.Allocated.Add(s.inflight.Get(c.Name))
 		free := c.Status.Allocatable.Sub(allocated)
 		if !free.Fits(req.Cost) {

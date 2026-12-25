@@ -8,6 +8,7 @@ export type WorkerInfo = {
   outdated?: boolean
   allocatable?: Resources
   allocated?: Resources
+  unschedulableReasons?: string[]
   restarts?: number
   templateHash?: string
   imageCache?: { usedBytes: number; maxBytes: number; skipped?: string[] }

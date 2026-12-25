@@ -13,4 +13,5 @@ profile.cov
 
 # Editor/IDE
 .idea/
+.claude
 __pycache__/

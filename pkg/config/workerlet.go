@@ -102,6 +102,17 @@ type Capacity struct {
 	// inside the sandbox cgroup, so this is 0 by default.
 	SandboxOverheadMiB int64
 	MaxSandboxes       int64
+	// EvictionMemoryAvailablePercent: when less than this share of the
+	// sandboxes' memory (limits − reserved) is available, Workerlet refuses
+	// new sandboxes and evicts those that use more than their request
+	// (docs/03-workerlet.md §4.2). Default 5; 0 turns it off.
+	EvictionMemoryAvailablePercent int64
+}
+
+// SandboxLimits is what all sandboxes together may use at run time: the Pod's
+// limits minus the reserve. The "sandboxes" cgroup is capped at it.
+func (c Capacity) SandboxLimits() (cpuMilli, memoryMiB int64) {
+	return c.CPULimitMilli - c.ReservedCPUMilli, c.MemoryLimitMiB - c.ReservedMemoryMiB
 }
 
 func DefaultWorkerlet() *Workerlet {
@@ -136,6 +147,8 @@ func DefaultWorkerlet() *Workerlet {
 			ReservedCPUMilli:  1000,
 			ReservedMemoryMiB: 4096,
 			MaxSandboxes:      1000,
+
+			EvictionMemoryAvailablePercent: 5,
 		},
 	}
 }
@@ -165,6 +178,7 @@ const (
 	envMaxSandboxes      = "WORKERLET_MAX_SANDBOXES"
 	envReservedCPUMilli  = "WORKERLET_RESERVED_CPU_MILLI"
 	envReservedMemMiB    = "WORKERLET_RESERVED_MEMORY_MIB"
+	envEvictionMemPct    = "WORKERLET_EVICTION_MEMORY_AVAILABLE_PERCENT"
 	envSandboxSubnet     = "SANDBOX_SUBNET"
 	envSandboxDeniedCIDR = "SANDBOX_DENIED_CIDRS"
 	envSandboxDNS        = "SANDBOX_DNS"
@@ -187,11 +201,14 @@ var WorkerletEnvNames = []string{
 	envPodName, envPodUID, envLogLevel, envListen, envInternalTokenFile, envRuntime, envNetwork,
 	envDevTarget, envRunscPath, envRunscRoot, envStateDir, envRunDir, envImageCacheDir,
 	envImageCacheMaxGiB, envImagePullTimeout, envImageInsecure, envSkipEnvdInit, envEnvdReadyWait,
-	envReadyPortsWait, envMaxSandboxes, envReservedCPUMilli, envReservedMemMiB, envSandboxSubnet,
+	envReadyPortsWait, envMaxSandboxes, envReservedCPUMilli, envReservedMemMiB, envEvictionMemPct, envSandboxSubnet,
 	envSandboxDeniedCIDR, envSandboxDNS, envSandboxArgs, envSandboxEnv, envSandboxLogMaxMiB,
 	envSandboxOverhead, envSandboxSysAdmin, envSandboxAllowSuid, envCPURequest, envCPULimit,
 	envMemoryRequest, envMemoryLimit,
 }
+
+// maxEvictionPercent is the largest EvictionMemoryAvailablePercent.
+const maxEvictionPercent = 25
 
 // LoadWorkerlet returns the defaults overlaid with the environment.
 func LoadWorkerlet() (*Workerlet, error) {
@@ -262,6 +279,7 @@ func LoadWorkerlet() (*Workerlet, error) {
 	integer(&c.Capacity.MaxSandboxes, envMaxSandboxes)
 	integer(&c.Capacity.ReservedCPUMilli, envReservedCPUMilli)
 	integer(&c.Capacity.ReservedMemoryMiB, envReservedMemMiB)
+	integer(&c.Capacity.EvictionMemoryAvailablePercent, envEvictionMemPct)
 	str(&c.SandboxSubnet, envSandboxSubnet)
 	list(&c.DeniedCIDRs, envSandboxDeniedCIDR, ",")
 	list(&c.SandboxDNS, envSandboxDNS, ",")
@@ -273,6 +291,11 @@ func LoadWorkerlet() (*Workerlet, error) {
 	boolean(&c.AllowSuid, envSandboxAllowSuid)
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+
+	// Pressure ends at twice the threshold: it must stay well below 100%.
+	if p := c.Capacity.EvictionMemoryAvailablePercent; p < 0 || p > maxEvictionPercent {
+		return nil, fmt.Errorf("%s=%d: want 0 (off) to %d", envEvictionMemPct, p, maxEvictionPercent)
 	}
 
 	c.PodName = os.Getenv(envPodName)

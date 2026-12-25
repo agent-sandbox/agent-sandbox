@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,6 +15,8 @@ import (
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerapi"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/admission"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/imagecache"
+	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/network"
+	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/runtime"
 )
 
 func TestProcessFromImage(t *testing.T) {
@@ -123,5 +127,64 @@ func TestExitRememberedDuringTeardown(t *testing.T) {
 	<-finished
 	if _, _, err := m.Logs("s1", 1024); !errors.As(err, &werr) || werr.Exit != workerapi.ExitExited {
 		t.Fatalf("after teardown: got %v, want NotFound with exit %q", err, workerapi.ExitExited)
+	}
+}
+
+// slowRuntime is a runtime whose Start does not return before release.
+type slowRuntime struct {
+	runtime.Fake
+	starting, release chan struct{}
+}
+
+func (r *slowRuntime) Start(ctx context.Context, s runtime.Spec) (runtime.Instance, error) {
+	close(r.starting)
+	<-r.release
+	return r.Fake.Start(ctx, s)
+}
+
+// Deleting a sandbox while the runtime starts it keeps its capacity until the
+// runtime is done with it.
+func TestDeleteDuringStartHoldsCapacity(t *testing.T) {
+	cfg := config.DefaultWorkerlet()
+	cfg.StateDir = t.TempDir()
+	cfg.PodName = "default-abcdefghijkl"
+	cfg.SkipEnvdInit = true
+	rt := &slowRuntime{starting: make(chan struct{}), release: make(chan struct{})}
+	m := NewManager(cfg, admission.New(config.Capacity{CPURequestMilli: 1000, CPULimitMilli: 1000, MemoryRequestMiB: 1024, MemoryLimitMiB: 1024, MaxSandboxes: 1}),
+		rt, network.Dev{}, nil)
+	id := "abcd-abcdefghijkl-0123456789ab"
+	created := make(chan error, 1)
+	go func() {
+		_, err := m.Create(context.Background(), &workerapi.CreateSandboxRequest{SandboxID: id, Owner: "o", Template: "t",
+			SandboxResources: workerapi.SandboxResources{CPURequestMilli: 100, CPULimitMilli: 100, MemoryRequestMiB: 128, MemoryLimitMiB: 128}})
+		created <- err
+	}()
+	select {
+	case <-rt.starting:
+	case err := <-created:
+		t.Fatalf("create ended early: %v", err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- m.Delete(context.Background(), id) }()
+	select {
+	case <-deleted:
+		t.Fatal("delete returned while the runtime was still starting the sandbox")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if a := m.ledger.Status().Allocated; a.Sandboxes != 1 {
+		t.Fatalf("capacity released early: %+v", a)
+	}
+	close(rt.release)
+	if err := <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-created; err == nil {
+		t.Fatal("create of a deleted sandbox succeeded")
+	}
+	if a := m.ledger.Status().Allocated; a != (workerapi.Resources{}) || len(m.List()) != 0 {
+		t.Fatalf("left behind: %+v, %d sandboxes", a, len(m.List()))
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, id)); !os.IsNotExist(err) {
+		t.Fatalf("sandbox dir left behind: %v", err)
 	}
 }

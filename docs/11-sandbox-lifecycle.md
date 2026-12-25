@@ -61,6 +61,7 @@ user → ApiServer → Workerlet deletes the gVisor sandbox
 - If the Worker is not routable (Pod not Running or no IP): Workerlet is not called; only the record is deleted.
 - If two replicas delete the same sandbox concurrently (e.g. a user delete racing an expiry), the one that actually deletes the record records the event; there is only one event.
 - If Workerlet is unreachable, an error is returned and the record kept; the user can retry.
+- ApiServer waits up to 20 s for Workerlet to delete the sandbox. It usually takes less than 0.1 s, but up to about 15 s when `runsc delete` hangs, for example while GiBs of file data are still being written to disk ([03 §6](03-workerlet.md)).
 
 ### 3.4 Timeout (hard timeout, as in E2B)
 
@@ -84,7 +85,7 @@ Rules:
 
 | Case | Detection | Handling |
 |---|---|---|
-| Sandbox exits on its own (OOM, entrypoint exit) | Workerlet cleans it up immediately (frees capacity) and remembers how it exited for 1 hour. On the next use Workerlet answers "not found" with the exit reason | delete the record, record killed (`kill_reason=lost`, `detail=sandbox_exited`, `exit=oom_killed` or `exited`; `detail=not_found` if Workerlet no longer remembers); the access returns 404, e.g. "exited on its own (oom_killed)" |
+| Sandbox exits on its own (OOM, entrypoint exit), or Workerlet evicts it under memory pressure ([03 §4.2](03-workerlet.md)) | Workerlet cleans it up immediately (frees capacity) and remembers how it exited for 1 hour. On the next use Workerlet answers "not found" with the exit reason | delete the record, record killed (`kill_reason=lost`, `detail=sandbox_exited`, `exit=oom_killed`, `evicted` or `exited`; `detail=not_found` if Workerlet no longer remembers); the access returns 404, e.g. "exited on its own (oom_killed)" |
 | Workerlet restarts (container restart; all its sandboxes are lost) | WorkerScaler sees the Pod's `restartCount` increase | only `worker.lifecycle.restarted` is recorded. **Records are not deleted**: lost sandboxes are found on use per rule 1 (`detail=not_found`), at the latest at timeout / idle-timeout deletion |
 | The record's Worker Pod no longer exists (e.g. deleted while all ApiServer replicas were down) | Worker not found on use | delete the record, record killed (`lost`, `detail=worker_not_found`); the access returns 404 |
 | Worker Pod deleted (scale-down, roll, manual delete, eviction, including eviction about 5 minutes after a node becomes unreachable) | WorkerScaler (leader) sees the Pod's `deletionTimestamp` (or the delete event); a new leader checks all Workers once | ApiServer `DeleteSandboxesByWorker(worker, "worker_deleted")`: delete all records, each with killed (`kill_reason=worker_deleted`); WorkerScaler records `worker.sandboxes.evicted` (if there were sandboxes). Failures are retried by the leader in the next pass. When the Pod object disappears, `worker.lifecycle.deleted` is recorded |

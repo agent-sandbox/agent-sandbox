@@ -126,3 +126,28 @@ func TestNoSwap(t *testing.T) {
 		t.Fatalf("swap.max = %q", b)
 	}
 }
+
+// Memory held leaves out file page cache, active and inactive, on v1 from the
+// hierarchical counters; shared memory (guest memory) counts.
+func TestSandboxesMemory(t *testing.T) {
+	root := t.TempDir()
+	mem := filepath.Join(root, "memory")
+	for _, d := range []string{filepath.Join(root, SandboxParent), filepath.Join(mem, SandboxParent)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(root, SandboxParent, "memory.current"), []byte("1000\n"), 0o644)
+	os.WriteFile(filepath.Join(root, SandboxParent, "memory.stat"), []byte("anon 100\nfile 900\nshmem 600\nactive_file 100\ninactive_file 200\n"), 0o644)
+	if n, err := SandboxesMemory([]Mount{{Point: root, FSType: "cgroup2"}}, 2); err != nil || n != 700 {
+		t.Fatalf("v2: %d %v", n, err)
+	}
+	os.WriteFile(filepath.Join(mem, SandboxParent, "memory.usage_in_bytes"), []byte("1000\n"), 0o644)
+	os.WriteFile(filepath.Join(mem, SandboxParent, "memory.stat"), []byte("active_file 0\ninactive_file 0\ntotal_shmem 600\ntotal_active_file 100\ntotal_inactive_file 200\n"), 0o644)
+	if n, err := SandboxesMemory([]Mount{{Point: mem, FSType: "cgroup"}}, 1); err != nil || n != 700 {
+		t.Fatalf("v1: %d %v", n, err)
+	}
+	if _, err := SandboxesMemory(nil, 2); err == nil {
+		t.Fatal("no cgroup: want an error")
+	}
+}

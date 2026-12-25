@@ -58,21 +58,30 @@ For each pool:
 
    Each Worker is in exactly one state, decided from its Pod and Lease in this order (the first match wins):
 
-   | State | Condition |
-   |---|---|
-   | `deleting` | Pod has a `deletionTimestamp` |
-   | `failed` | Pod phase `Failed` or `Succeeded` (the Workerlet exited for good) |
-   | `cordoned` | Pod annotation `agent-sandbox.github.io/cordoned` set (not `false`) |
-   | `ready` | Pod Ready condition true, phase `Running`, Pod IP set, and the Lease holds a status (capacity known) |
-   | `pending` | anything else: not Ready yet, or Ready with capacity not pulled yet |
+   | State | Condition | Stored in | What causes it |
+   |---|---|---|---|
+   | `deleting` | Pod has a `deletionTimestamp` | Pod metadata, set by Kubernetes | WorkerScaler deletes the Pod (scale-down, rollover, cleanup), or someone else does (node drain, `kubectl delete`) |
+   | `failed` | Pod phase `Failed` or `Succeeded` | Pod status, set by the kubelet | the Workerlet exited for good, or the kubelet evicted the Pod |
+   | `cordoned` | Pod annotation `agent-sandbox.github.io/cordoned` set (not `false`) | Pod annotation, set by the leader | scale-down of an idle Worker (step 5), or retiring an outdated one (§8.2). An administrator can set it too; WorkerScaler treats it like its own |
+   | `ready` | Pod Ready condition true, phase `Running`, Pod IP set, and the Lease holds a status (capacity known) | Pod status, set by the kubelet; Lease status, written after a pull (§7) | the Workerlet passes its readiness probe and its capacity was pulled |
+   | `pending` | anything else | same as `ready` | the Pod is starting, its readiness probe fails, or its capacity is not pulled yet |
 
-   `outdated` (§8.1) is not a state but a flag on any of them. The periodic sync (§7.1) only refreshes Lease contents; it never changes a state.
+   Flags add to a state and never change it. A Worker can have several:
+
+   | Flag | Stored in | What causes it | Effect |
+   |---|---|---|---|
+   | `outdated` | not stored: the Pod label `template-hash` is compared with the pool's current template (§8.1) | the pool's `podTemplate` changed | replaced by the rollover (§8.2) |
+   | `unschedulableReasons`: `MemoryPressure` | WorkerStatus in the Worker Lease ([02 §3](02-scheduling-lease.md)), reported by the Workerlet | the sandboxes' memory is almost used up; ends by itself when enough is available ([03 §4.2](03-workerlet.md)) | no new sandboxes; counted as full (step 2) |
+
+   **Cordon and `unschedulableReasons` are kept apart.** Both stop new sandboxes, but a cordon is a decision of the control plane to remove the Worker, and a reason is what the Workerlet reports about a Worker that stays. So the cordon is on the Pod, the object that gets deleted, and works before the Worker has a Lease. The reasons are in the Lease status, which every status pull replaces as a whole. Kubernetes separates a node's `spec.unschedulable` from its `MemoryPressure` condition in the same way.
 
    Capacity = sum of ready `allocatable` + pending × average per-Worker capacity; allocated = sum of ready `allocated`; both in requests ([03 §4](03-workerlet.md)). **Create requests waiting for capacity** ([05 §2.7](05-api.md)) add their requests to demand (of the first pool), so the pool scales up even when every Worker is full or the pool has none. Each Worker's `emptySince` comes from the sandbox count in its Lease (updated after interactions and by the periodic sync; a sandbox that exited on its own with nobody accessing it keeps the Worker non-idle until its timeout). Every replica tracks it. A replica that first sees a Worker already empty (after a restart, for example) takes the time the Lease status was last written as `emptySince` (or now, if unknown), so restarting ApiServer does not restart the scale-down clocks; a later status write (an image change) only makes it later, never earlier: a prefetch that finished on an idle Worker shortly before the restart delays its scale-down by up to that gap. Entries of vanished Workers are dropped.
 2. **Desired Workers** (ready + pending) = max of:
    - `minWorkers`;
    - for each dimension d (CPU, memory, sandbox count): `⌈allocated_d ÷ (perWorker_d × targetUtilization)⌉`;
    - for each dimension with `minFree`: `⌈(allocated_d + minFree_d) ÷ perWorker_d⌉`.
+
+   A Worker with any `unschedulableReasons` refuses new sandboxes, so its free requests count as allocated here: the pool grows even when the requests alone would fit.
 
    With no ready Worker the per-Worker capacity is unknown: use `minWorkers`, and at least 1 if creates are waiting.
 3. **Clean up**: delete `Failed`/`Succeeded` Pods and the not-Ready outdated Workers above.
@@ -173,6 +182,7 @@ When Workerlet hits something unexpected that ApiServer did not cause and would 
 | kind | When |
 |---|---|
 | `sandbox_oom_killed` | A running sandbox was killed by the kernel OOM killer; the whole sandbox exited |
+| `sandbox_evicted` | Workerlet removed a running sandbox under memory pressure; `message` has its memory use and request ([03 §4.2](03-workerlet.md)) |
 | `sandbox_exited` | A running sandbox exited on its own (not OOM) |
 | `teardown_incomplete` | Deleting a sandbox left something behind (runsc, network, directory); capacity is released anyway and leftovers are cleaned at Workerlet restart |
 | `image_cache_full` | A template image was not prefetched because the cache is at its limit (recorded once on transition to skipped) |

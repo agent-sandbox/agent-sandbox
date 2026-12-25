@@ -17,6 +17,7 @@ import (
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerapi"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/cgroup"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/network"
+	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/runtime"
 )
 
 // rawSample is what one round reads; rates come from two rounds.
@@ -101,7 +102,7 @@ func (m *Manager) readRaw() rawSample {
 		if m.cgVersion == 0 {
 			continue
 		}
-		if st, err := cgroup.SandboxStats(m.cgMounts, m.cgVersion, cgroupLeaf(sb.SandboxID)); err == nil {
+		if st, err := cgroup.SandboxStats(m.cgMounts, m.cgVersion, runtime.CgroupLeaf(sb.SandboxID)); err == nil {
 			s.sbxs[sb.SandboxID] = sandboxRaw{info: sb, st: st, disk: disk}
 		}
 	}
@@ -165,7 +166,7 @@ func (m *Manager) Metrics(id string) (*workerapi.SandboxMetrics, error) {
 }
 
 func (m *Manager) measureNow(info workerapi.Sandbox) (*workerapi.SandboxMetrics, error) {
-	name := cgroupLeaf(info.SandboxID)
+	name := runtime.CgroupLeaf(info.SandboxID)
 	t0 := time.Now()
 	first, err := cgroup.SandboxStats(m.cgMounts, m.cgVersion, name)
 	if err != nil {
@@ -236,8 +237,9 @@ func (m *Manager) workerMetrics(prev, cur rawSample) workerapi.WorkerMetrics {
 	}
 	el := cur.at.Sub(prev.at).Seconds()
 	if cur.cgOK {
+		sbxCPU, sbxMemMiB := c.SandboxLimits()
 		wm.CPU = &workerapi.WorkerCPU{
-			LimitMilli: c.CPULimitMilli, SandboxesLimitMilli: c.CPULimitMilli - c.ReservedCPUMilli,
+			LimitMilli: c.CPULimitMilli, SandboxesLimitMilli: sbxCPU,
 		}
 		if prev.cgOK && el > 0 {
 			wm.CPU.UsedMilli = milliRate(prev.pod.CPUUsageNanos, cur.pod.CPUUsageNanos, el)
@@ -248,7 +250,7 @@ func (m *Manager) workerMetrics(prev, cur rawSample) workerapi.WorkerMetrics {
 		}
 		wm.Memory = &workerapi.WorkerMemory{
 			LimitBytes: c.MemoryLimitMiB << 20, UsedBytes: cur.pod.WorkingSet(), CacheBytes: cur.pod.CacheBytes,
-			SandboxesLimitBytes: (c.MemoryLimitMiB - c.ReservedMemoryMiB) << 20, SandboxesUsedBytes: cur.sbx.WorkingSet(),
+			SandboxesLimitBytes: sbxMemMiB << 20, SandboxesUsedBytes: cur.sbx.WorkingSet(),
 		}
 	}
 	if cur.netOK {

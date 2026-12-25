@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/agent-sandbox/agent-sandbox/pkg/config"
 	"github.com/agent-sandbox/agent-sandbox/pkg/leader"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerapi"
+	"github.com/agent-sandbox/agent-sandbox/pkg/workerclient"
 )
 
 // Sandboxes whose Worker went away: dropped all at once when WorkerScaler
@@ -85,9 +87,59 @@ func TestGoneMessage(t *testing.T) {
 		"":                      "sandbox s1 not found",
 		workerapi.ExitOOMKilled: "sandbox s1 exited on its own (oom_killed)",
 		workerapi.ExitExited:    "sandbox s1 exited on its own (exited)",
+		workerapi.ExitEvicted:   "sandbox s1 was evicted: its Worker was short of memory and it used more than its memory request",
 	} {
 		if got := goneMessage("s1", exit); got != want {
 			t.Errorf("exit %q: got %q, want %q", exit, got, want)
 		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A delete that takes longer than workerTimeout still succeeds, for a user's
+// kill and for the cleanup after a failed create.
+func TestSlowDelete(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := config.DefaultAPIServer()
+	cfg.Namespace = "ns"
+	cfg.WorkerTimeout.Duration = 20 * time.Millisecond
+	pod, lease := workerObjects()
+	s := New(cfg, fake.NewSimpleClientset(pod, lease), nil, "t", leader.New(fake.NewSimpleClientset(), "ns", "l", "me"))
+	deleted := 0
+	s.client = workerclient.NewWithTransport("t", roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		select {
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-time.After(10 * cfg.WorkerTimeout.Duration):
+		}
+		deleted++
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
+	}))
+	if err := s.reg.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.records.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	r := &SandboxRecord{SandboxID: "e2e-abcdefghijkl-aaaaaaaaaaaa", Owner: "o", KeyName: "e2e", Template: "base", Worker: "w-abcdefghijkl",
+		State: workerapi.StateRunning, StartedAt: now, EndAt: now.Add(time.Minute), LastActiveAt: now}
+	if err := s.records.Create(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.life.kill(ctx, r, KillRequest, nil); err != nil || deleted != 1 {
+		t.Fatalf("kill: %v, %d deleted", err, deleted)
+	}
+	if got, _ := s.records.Get(ctx, r.SandboxID); got != nil {
+		t.Fatal("record kept")
+	}
+	w, _ := s.reg.Get("w-abcdefghijkl")
+	s.bestEffortDelete(w, "e2e-abcdefghijkl-bbbbbbbbbbbb")
+	if deleted != 2 {
+		t.Fatal("best-effort delete gave up early")
 	}
 }

@@ -7,6 +7,7 @@ What happens when something fails: what is lost, who finds out and when, what ha
 | Case | Lost | Found by | Sandbox records | Events | User sees |
 |---|---|---|---|---|---|
 | Sandbox memory limit reached (§2.1) | one guest process, or the whole sandbox | one process: nobody; whole sandbox: Workerlet within 1 s, ApiServer on next use | one process: kept; whole sandbox: deleted on next use, or at timeout | one process: none; whole sandbox: `worker.anomaly` (`sandbox_oom_killed`), `killed` (`lost`, `exit=oom_killed`) | one process: `SIGKILL` (exit code -1 in the SDK, 137 `Killed` in a shell, 502 on its port); whole sandbox: 404 `exited on its own (oom_killed)` |
+| Worker short of memory (§2.5) | the sandbox furthest above its memory request | Workerlet within 1 s, ApiServer on next use | deleted on next use, or at timeout | `worker.anomaly` (`sandbox_evicted`); `killed` (`lost`, `exit=evicted`) | 404 `was evicted: ...`; new sandboxes go to other Workers |
 | Sandbox exits on its own (§2.2) | the sandbox | Workerlet within 1 s, ApiServer on next use | deleted on next use, or at timeout | `worker.anomaly` (`sandbox_exited`); `killed` (`lost`, `exit=exited`) | 404 `exited on its own (exited)` |
 | Sandbox disk limit reached (§2.3) | nothing | the program in the sandbox | kept | none | `No space left on device` |
 | Workerlet restarts, including its own OOM (§3.1) | every sandbox on the Worker | WorkerScaler (`restartCount`), ApiServer on next use | deleted on next use, or at timeout | `worker.lifecycle.restarted`; `killed` (`lost`, `not_found`) | 404 `not found` |
@@ -22,7 +23,7 @@ What happens when something fails: what is lost, who finds out and when, what ha
 
 ### 2.1 Memory limit reached (OOM)
 
-Each sandbox has its own memory cgroup limited to the template's memory limit, and may not use swap ([03 §7](03-workerlet.md)). All sandboxes together are capped at the Worker Pod limit minus the Workerlet reserve ([03 §4](03-workerlet.md)). When either limit is reached, the kernel OOM-kills a process of a sandbox. Workerlet and the other sandboxes keep running.
+Each sandbox has its own memory cgroup limited to the template's memory limit, and may not use swap ([03 §7](03-workerlet.md)). All sandboxes together are capped at the Worker Pod limit minus the Workerlet reserve ([03 §4](03-workerlet.md)). When either limit is reached, the kernel OOM-kills a process of a sandbox. Workerlet tries to prevent the second case by evicting a sandbox first (§2.5). Workerlet and the other sandboxes keep running.
 
 On the host a sandbox is one sentry process plus one stub process per guest process. The kernel picks one of them ([03 §7](03-workerlet.md)):
 
@@ -55,6 +56,16 @@ The writable layer of a sandbox is a file on the node disk with the size of the 
 ### 2.4 CPU limit reached
 
 CPU is throttled to the template's limit. The sandbox is slower and keeps running. `throttled` in the sandbox's `cpu.stat` goes up ([10 §9](10-operations.md)).
+
+### 2.5 Worker short of memory (eviction)
+
+The sandboxes of a Worker together have almost used up their memory: less than 5% is available by default. Workerlet removes the sandbox that is furthest above its memory request, and refuses new sandboxes until 10% is available ([03 §4.2](03-workerlet.md)). The evicted sandbox may be below its own memory limit.
+
+1. Workerlet logs `memory pressure: evicting sandbox`, remembers `exit=evicted` for 1 hour and records the anomaly `sandbox_evicted` with the memory use and request.
+2. On the next use, the record is deleted as in §2.1, with `exit=evicted`, and the answer is 404 `sandbox <id> was evicted: its Worker was short of memory and it used more than its memory request`.
+3. Creates go to other Workers. WorkerScaler counts the Worker as full and adds one if needed.
+
+To avoid it, raise the template's memory request to what its sandboxes really use.
 
 ## 3. Worker
 

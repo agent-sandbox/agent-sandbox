@@ -83,11 +83,13 @@ type Manager struct {
 }
 
 type exitRecord struct {
-	at   time.Time
-	exit string
+	at     time.Time
+	exit   string
+	detail string // for the message; optional
 }
 
-// exitMemory: how long a sandbox that exited on its own is remembered.
+// exitMemory: how long a sandbox that exited on its own or was evicted is
+// remembered.
 const exitMemory = time.Hour
 
 // notFound is the NotFound error for id, with how it ended if it exited
@@ -98,12 +100,12 @@ func (m *Manager) notFound(id string) error {
 	m.exitMu.Unlock()
 	if ok {
 		return &workerapi.Error{Reason: workerapi.ReasonNotFound, Exit: rec.exit,
-			Message: fmt.Sprintf("sandbox %s exited on its own (%s) at %s", id, rec.exit, rec.at.UTC().Format(time.RFC3339))}
+			Message: workerapi.ExitMessage(id, rec.exit) + rec.detail + " at " + rec.at.UTC().Format(time.RFC3339)}
 	}
 	return workerapi.Errorf(workerapi.ReasonNotFound, "sandbox %s not found", id)
 }
 
-func (m *Manager) rememberExit(id, exit string) {
+func (m *Manager) rememberExit(id, exit, detail string) {
 	now := time.Now()
 	m.exitMu.Lock()
 	defer m.exitMu.Unlock()
@@ -115,7 +117,7 @@ func (m *Manager) rememberExit(id, exit string) {
 			delete(m.exited, k)
 		}
 	}
-	m.exited[id] = exitRecord{at: now, exit: exit}
+	m.exited[id] = exitRecord{at: now, exit: exit, detail: detail}
 }
 
 // SetHost records what info and metrics need: the runsc version and the
@@ -138,11 +140,6 @@ func (m *Manager) Info() workerapi.WorkerInfo {
 	}
 	return workerapi.WorkerInfo{Version: version.Version, RunscVersion: m.runscVersion, CgroupVersion: m.cgVersion,
 		BootTime: m.bootTime, Features: f}
-}
-
-// cgroupLeaf is a sandbox's cgroup under cgroup.SandboxParent ("sbx-<id>").
-func cgroupLeaf(id string) string {
-	return strings.TrimPrefix(runtime.CgroupName(id), "/"+cgroup.SandboxParent+"/")
 }
 
 // allocatedBytes sums the allocated blocks under dir (sparse files count
@@ -174,6 +171,8 @@ type sandbox struct {
 	image     string // pinned image digest, released on destroy
 	// cancel aborts a create in progress (destroy, or the sandbox exiting).
 	cancel context.CancelCauseFunc
+	// startDone is closed once start() has returned; destroy waits for it.
+	startDone chan struct{}
 	// removed is set by destroy. Resources that start() attaches after it
 	// are released by start() itself, since destroy runs only once.
 	removed  bool
@@ -305,7 +304,7 @@ func (m *Manager) Create(ctx context.Context, req *workerapi.CreateSandboxReques
 	}
 	cctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	sb := &sandbox{cancel: cancel, info: workerapi.Sandbox{
+	sb := &sandbox{cancel: cancel, startDone: make(chan struct{}), info: workerapi.Sandbox{
 		SandboxID:        req.SandboxID,
 		Owner:            req.Owner,
 		Template:         req.Template,
@@ -330,6 +329,7 @@ func (m *Manager) Create(ctx context.Context, req *workerapi.CreateSandboxReques
 	log := slog.With("sandboxID", req.SandboxID, "template", req.Template)
 	if err := m.ledger.Reserve(req.SandboxID, req.SandboxResources); err != nil {
 		m.forget(req.SandboxID)
+		close(sb.startDone)
 		log.Info("create sandbox rejected", "err", err, "allocated", m.ledger.Status().Allocated)
 		return nil, err
 	}
@@ -341,7 +341,9 @@ func (m *Manager) Create(ctx context.Context, req *workerapi.CreateSandboxReques
 	ph := &phases{start: time.Now()}
 	// A panic while starting becomes an ordinary failure, so that the
 	// failure path below releases the capacity, network and image.
-	if err := safe.Call("create "+req.SandboxID, func() error { return m.start(cctx, sb, req, ph) }); err != nil {
+	err := safe.Call("create "+req.SandboxID, func() error { return m.start(cctx, sb, req, ph) })
+	close(sb.startDone)
+	if err != nil {
 		// A cause set by destroy (deleted, exited) says more than "context canceled".
 		if cause := context.Cause(cctx); ctx.Err() == nil && cause != nil && !errors.Is(cause, context.Canceled) {
 			err = cause
@@ -469,14 +471,12 @@ func (m *Manager) start(ctx context.Context, sb *sandbox, req *workerapi.CreateS
 	}
 	sb.mu.Unlock()
 	if removed {
-		// destroy already ran (and removed dir before Start recreated it).
+		// destroy did not see inst. It waits for us (startDone), then
+		// removes dir.
 		if inst != nil {
 			if derr := inst.Destroy(context.WithoutCancel(ctx)); derr != nil {
 				slog.Warn("destroy sandbox runtime after delete", "sandboxID", req.SandboxID, "err", derr)
 			}
-		}
-		if rerr := os.RemoveAll(dir); rerr != nil {
-			slog.Warn("remove sandbox dir after delete", "sandboxID", req.SandboxID, "err", rerr)
 		}
 		return errRemoved
 	}
@@ -543,7 +543,7 @@ func (m *Manager) watchExit(sb *sandbox, inst runtime.Instance) {
 	if !removed {
 		// Read the cgroup before destroy removes it.
 		if m.cgVersion != 0 {
-			if n, err := cgroup.OOMKills(m.cgMounts, m.cgVersion, cgroupLeaf(id)); err == nil && n > 0 {
+			if n, err := cgroup.OOMKills(m.cgMounts, m.cgVersion, runtime.CgroupLeaf(id)); err == nil && n > 0 {
 				exit = workerapi.ExitOOMKilled
 			}
 		}
@@ -553,7 +553,7 @@ func (m *Manager) watchExit(sb *sandbox, inst runtime.Instance) {
 	if !removed {
 		// Before destroy: a request during teardown gets NotFound with how
 		// it ended, not a bare NotFound.
-		m.rememberExit(id, exit)
+		m.rememberExit(id, exit, "")
 	}
 	m.destroy(context.Background(), sb, "exited")
 	if !removed {
@@ -586,6 +586,12 @@ func (m *Manager) destroy(ctx context.Context, sb *sandbox, reason string) {
 			} else {
 				sb.cancel(errRemoved)
 			}
+		}
+
+		// Wait for it: it cleans up what it was starting, and the capacity
+		// below must not be released while runsc still brings the sandbox up.
+		if sb.startDone != nil {
+			<-sb.startDone
 		}
 
 		// Teardown must finish even if the request that asked for it ends.

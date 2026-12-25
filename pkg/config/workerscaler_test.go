@@ -20,11 +20,12 @@ func setWorkerEnv(t *testing.T) {
 func TestLoadWorkerlet(t *testing.T) {
 	setWorkerEnv(t)
 	c, err := LoadWorkerlet()
-	if err != nil || c.ImageCache.MaxGiB != 200 || c.Listen != ":9090" || c.Capacity.CPULimitMilli != 8000 || c.AllowSuid {
+	if err != nil || c.ImageCache.MaxGiB != 200 || c.Listen != ":9090" || c.Capacity.CPULimitMilli != 8000 || c.AllowSuid || c.Capacity.EvictionMemoryAvailablePercent != 5 {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
 	t.Setenv("WORKERLET_IMAGE_CACHE_MAX_GIB", "40")
 	t.Setenv("WORKERLET_LOG_LEVEL", "debug")
+	t.Setenv("WORKERLET_EVICTION_MEMORY_AVAILABLE_PERCENT", "0") // off
 	t.Setenv("WORKERLET_ENVD_READY_WAIT", "30s")
 	t.Setenv("SANDBOX_ALLOW_SUID", "true")
 	t.Setenv("SANDBOX_SYS_ADMIN", "true")
@@ -32,7 +33,7 @@ func TestLoadWorkerlet(t *testing.T) {
 	t.Setenv("SANDBOX_ARGS", "/bin/sh  -c  true")
 	t.Setenv("SANDBOX_ENV", "A=1 2\nB=3")
 	c, err = LoadWorkerlet()
-	if err != nil || c.ImageCache.MaxGiB != 40 || c.LogLevel != "debug" || c.EnvdReadyWait.Seconds() != 30 ||
+	if err != nil || c.ImageCache.MaxGiB != 40 || c.LogLevel != "debug" || c.Capacity.EvictionMemoryAvailablePercent != 0 || c.EnvdReadyWait.Seconds() != 30 ||
 		!c.AllowSuid || !c.SandboxSysAdmin || c.ImageCache.PullTimeout.Minutes() != 10 ||
 		!slices.Equal(c.SandboxDNS, []string{"10.0.0.2", "10.0.0.3"}) ||
 		!slices.Equal(c.SandboxArgs, []string{"/bin/sh", "-c", "true"}) ||
@@ -48,6 +49,8 @@ func TestLoadWorkerletErrors(t *testing.T) {
 		"SANDBOX_ALLOW_SUID":            "maybe",
 		"SANDBOX_SYS_ADMIN":             "2x",
 		"WORKERLET_RESERVED_CPU_MILLI":  "9000", // not below the Pod's requests
+
+		"WORKERLET_EVICTION_MEMORY_AVAILABLE_PERCENT": "26",
 	} {
 		setWorkerEnv(t)
 		t.Setenv(env, val)

@@ -10,6 +10,7 @@ import (
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerapi"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/admission"
 	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/cgroup"
+	"github.com/agent-sandbox/agent-sandbox/pkg/workerlet/runtime"
 )
 
 func TestPodNetBytes(t *testing.T) {
@@ -118,7 +119,7 @@ func TestSandboxMetricsCacheAndMeasure(t *testing.T) {
 	for _, id := range []string{"s1", "s2", "s3"} {
 		m.sandboxes[id] = &sandbox{info: workerapi.Sandbox{SandboxID: id, State: workerapi.StateRunning,
 			SandboxResources: workerapi.SandboxResources{CPULimitMilli: 1000, MemoryLimitMiB: 256}}}
-		dir := filepath.Join(root, cgroup.SandboxParent, cgroupLeaf(id))
+		dir := filepath.Join(root, cgroup.SandboxParent, runtime.CgroupLeaf(id))
 		os.MkdirAll(dir, 0o755)
 		os.WriteFile(filepath.Join(dir, "cpu.stat"), []byte("usage_usec 10\n"), 0o644)
 		os.WriteFile(filepath.Join(dir, "memory.current"), []byte("77\n"), 0o644)

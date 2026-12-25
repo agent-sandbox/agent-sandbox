@@ -372,7 +372,7 @@ func (s *Server) candidates(cfg *config.APIServer, image string) ([]scheduler.Ca
 }
 
 func (s *Server) bestEffortDelete(w *registry.Worker, id string) {
-	ctx, cancel := context.WithTimeout(context.Background(), s.conf().WorkerTimeout.Duration)
+	ctx, cancel := context.WithTimeout(context.Background(), deleteTimeout)
 	defer cancel()
 	if err := s.client.Delete(ctx, w.Endpoint(), id); err != nil && !workerapi.IsReason(err, workerapi.ReasonNotFound) {
 		slog.Warn("best-effort delete failed", "sandboxID", id, "worker", w.Name, "err", err)

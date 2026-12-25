@@ -96,6 +96,10 @@ func (r Resources) Fits(req Resources) bool {
 	return req.CPUMilli <= r.CPUMilli && req.MemoryMiB <= r.MemoryMiB && req.Sandboxes <= r.Sandboxes
 }
 
+// UnschedulableMemoryPressure: the sandboxes have used almost all memory they
+// may use together (docs/03-workerlet.md §4.2).
+const UnschedulableMemoryPressure = "MemoryPressure"
+
 // WorkerStatus is a Worker's capacity as reported by its Workerlet, the only
 // authority on it. ApiServer copies it into the Worker Lease as a scheduling hint.
 type WorkerStatus struct {
@@ -111,6 +115,11 @@ type WorkerStatus struct {
 	Images []string `json:"images,omitempty"`
 	// ImageCache is the template image cache's usage (nil without one).
 	ImageCache *ImageCacheStatus `json:"imageCache,omitempty"`
+	// UnschedulableReasons: why the Workerlet refuses new sandboxes for now
+	// (UnschedulableMemoryPressure); empty: it takes them. The scheduler
+	// skips the Worker whatever the reason. Not the cordon, which is
+	// WorkerScaler's decision and an annotation on the Pod.
+	UnschedulableReasons []string `json:"unschedulableReasons,omitempty"`
 	// BootTime is when this Workerlet process started. A sandbox created
 	// before it is gone (a restarted Workerlet loses its sandboxes).
 	BootTime time.Time `json:"bootTime"`
@@ -256,6 +265,7 @@ type WorkerAnomaly struct {
 const (
 	AnomalySandboxExited      = "sandbox_exited"        // exited on its own (not OOM)
 	AnomalySandboxOOMKilled   = "sandbox_oom_killed"    // exited on its own, OOM-killed
+	AnomalySandboxEvicted     = "sandbox_evicted"       // removed by the Workerlet under memory pressure
 	AnomalyTeardownIncomplete = "teardown_incomplete"   // removed, but something was left behind
 	AnomalyImageCacheFull     = "image_cache_full"      // a listed image was not prefetched: cache at its cap
 	AnomalyImagePrefetchFail  = "image_prefetch_failed" // a listed image could not be pulled

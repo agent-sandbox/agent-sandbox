@@ -66,7 +66,7 @@ A removed API key gets 401 at once.
 | Field | Default | Description |
 |---|---|---|
 | `logLevel` | `info` | `debug` \| `info` \| `warn` \| `error` |
-| `workerTimeout` | `5s` | Timeout of one call to a Workerlet (except create) |
+| `workerTimeout` | `5s` | Timeout of one call to a Workerlet, except create (`createTimeout`) and delete (always 20 s, [11 §3.3](../11-sandbox-lifecycle.md)) |
 | `createTimeout` | `2m` | Upper bound on a whole create: waiting for capacity (including scaling up a new Worker), pulling the image, starting, and waiting for ready ports. Answers 503 when reached. Keep it below the gateway's read timeout |
 | `scheduler.strategy` | `MostAllocated` | `MostAllocated`: fill the busiest Workers first (makes scale-down easier); `LeastAllocated`: prefer idle Workers |
 | `scheduler.topK` | `3` | Pick one of the K best-scoring Workers at random, so that concurrent creates do not all land on one Worker |

@@ -20,6 +20,19 @@ const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0)
 
 const rate = (bps: number) => `${formatBytes(bps)}/s`
 
+const UNSCHEDULABLE_TIP: Record<string, string> = {
+  MemoryPressure: 'Its sandboxes have used almost all memory. It takes new sandboxes again once memory is free',
+}
+
+// Why a Worker takes no new sandboxes for now, one badge per reason.
+function UnschedulableBadges({ reasons }: { reasons?: string[] }) {
+  return reasons?.map((r) => (
+    <Tooltip key={r} tip={UNSCHEDULABLE_TIP[r] ?? 'It takes no new sandboxes for now'}>
+      <span className="badge badge-warning badge-soft badge-xs">{r}</span>
+    </Tooltip>
+  ))
+}
+
 // Used CPU, memory and disk of a Worker, from its latest sample.
 function UsageMeters({ m }: { m: WorkerMetrics }) {
   return (
@@ -163,7 +176,7 @@ function WorkerDialog({ worker, usage, pool, focusImages, onClose }: { worker: W
   const cap = worker.allocatable
   const facts: [string, ReactNode][] = [
     ['Pool', pool],
-    ['State', <StateBadge key="s" state={worker.state} />],
+    ['State', <span key="s" className="inline-flex flex-wrap items-center gap-1"><StateBadge state={worker.state} /><UnschedulableBadges reasons={worker.unschedulableReasons} /></span>],
     ['Node', <Mono key="n">{worker.node ?? '—'}</Mono>],
     ['Created', <Tooltip key="c" tip={relativeTime(worker.created)}>{formatTime(worker.created)}</Tooltip>],
     ['Template', <span key="t"><Mono>{worker.templateHash ?? '—'}</Mono>{worker.outdated && <span className="badge badge-warning badge-soft badge-xs ml-1">outdated</span>}</span>],
@@ -253,6 +266,11 @@ function WorkerTile({ w, usage, onOpen }: { w: WorkerInfo; usage?: AdminWorkerMe
           <StateBadge state={w.state} />
         </div>
       </div>
+      {!!w.unschedulableReasons?.length && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          <UnschedulableBadges reasons={w.unschedulableReasons} />
+        </div>
+      )}
 
       <div className="mt-3 text-[0.65rem] font-semibold uppercase tracking-wide text-base-content/40">Allocated</div>
       {a && cap ? (

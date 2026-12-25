@@ -697,7 +697,10 @@ type WorkerStatus struct {
 	Created     time.Time           `json:"created"`
 	Allocatable workerapi.Resources `json:"allocatable"`
 	Allocated   workerapi.Resources `json:"allocated"`
-	Restarts    int32               `json:"restarts"`
+	// UnschedulableReasons: why it refuses new sandboxes for now, as its
+	// Workerlet reports it; its State stays as it is.
+	UnschedulableReasons []string `json:"unschedulableReasons,omitempty"`
+	Restarts             int32    `json:"restarts"`
 	// TemplateHash it was created from; Outdated: not the pool's current one.
 	TemplateHash string `json:"templateHash,omitempty"`
 	Outdated     bool   `json:"outdated,omitempty"`
@@ -775,6 +778,7 @@ func (s *Scaler) poolStatus(cfg *config.APIServer, name string, pool *config.Wor
 			wst.State = "deleting"
 		}
 		wst.Restarts = w.Restarts
+		wst.UnschedulableReasons = w.Status.UnschedulableReasons
 		wst.TemplateHash = w.TemplateHash
 		if pool != nil && w.TemplateHash != ps.TemplateHash {
 			wst.Outdated = true

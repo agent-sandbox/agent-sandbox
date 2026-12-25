@@ -81,7 +81,20 @@ func (r *Runsc) global(overlayDir string, diskMiB int64) []string {
 	return args
 }
 
+// startTimeout bounds one runsc create or start call (normally well under a
+// second). A runsc killed by it is cleaned up like any failed start. A
+// variable for tests.
+var startTimeout = 10 * time.Second
+
+// Start creates and starts the sandbox. Once runsc create runs, ctx no longer
+// interrupts it: a runsc killed halfway may leave the sentry and gofer running
+// before it has saved the state that `runsc delete` needs to find them. When
+// ctx ends meanwhile, the sandbox is destroyed and ctx's error returned. On
+// any error nothing of the sandbox is left.
 func (r *Runsc) Start(ctx context.Context, spec Spec) (Instance, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	bundle := filepath.Join(spec.Dir, "bundle")
 	overlay := filepath.Join(spec.Dir, "overlay")
 	for _, d := range []string{bundle, overlay} {
@@ -114,7 +127,10 @@ func (r *Runsc) Start(ctx context.Context, spec Spec) (Instance, error) {
 		defer devNull.Close()
 		out = devNull
 	}
-	create := r.command(ctx, append(r.global(overlay, spec.DiskLimitMiB),
+	detached := context.WithoutCancel(ctx)
+	cctx, ccancel := context.WithTimeout(detached, startTimeout)
+	defer ccancel()
+	create := r.command(cctx, append(r.global(overlay, spec.DiskLimitMiB),
 		"create", "--bundle", bundle, "--pid-file", pidFile, spec.ID)...)
 	create.Stdout = out
 	create.Stderr = out
@@ -122,20 +138,25 @@ func (r *Runsc) Start(ctx context.Context, spec Spec) (Instance, error) {
 	err = create.Run()
 	tCreate := time.Since(t0)
 	if err != nil {
-		_ = inst.Destroy(context.WithoutCancel(ctx))
-		return nil, fmt.Errorf("runsc create: %w", err)
+		return nil, inst.abort(detached, fmt.Errorf("runsc create: %w", err))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, inst.abort(detached, err)
 	}
 	// Between create and start: the cgroup exists and nothing runs in the
 	// sandbox yet. On v2 the sandboxes/ parent already forbids swap.
 	if r.CgroupVersion == 1 {
 		if _, err := cgroup.NoSwap(r.CgroupMounts, 1, strings.TrimPrefix(CgroupName(spec.ID), "/")); err != nil {
-			_ = inst.Destroy(context.WithoutCancel(ctx))
-			return nil, fmt.Errorf("sandbox cgroup: %w", err)
+			return nil, inst.abort(detached, fmt.Errorf("sandbox cgroup: %w", err))
 		}
 	}
-	if out, err := runOutput(r.command(ctx, append(r.global(overlay, 0), "start", spec.ID)...)); err != nil {
-		_ = inst.Destroy(context.WithoutCancel(ctx))
-		return nil, fmt.Errorf("runsc start: %w: %s", err, out)
+	sctx, scancel := context.WithTimeout(detached, startTimeout)
+	defer scancel()
+	if out, err := runOutput(r.command(sctx, append(r.global(overlay, 0), "start", spec.ID)...)); err != nil {
+		return nil, inst.abort(detached, fmt.Errorf("runsc start: %w: %s", err, out))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, inst.abort(detached, err)
 	}
 	slog.Debug("runsc started", "sandboxID", spec.ID, "create", tCreate.String(), "start", (time.Since(t0) - tCreate).String())
 	if pid, start, err := sandboxProcess(pidFile); err == nil {
@@ -151,6 +172,9 @@ func (r *Runsc) Start(ctx context.Context, spec Spec) (Instance, error) {
 // CgroupName is a sandbox's cgroup path relative to the Pod's cgroup,
 // e.g. "/sandboxes/sbx-<id>" (metrics read it).
 func CgroupName(id string) string { return "/" + cgroupPrefix + id }
+
+// CgroupLeaf is the last element of CgroupName ("sbx-<id>").
+func CgroupLeaf(id string) string { return path.Base(CgroupName(id)) }
 
 // cgroupPrefix names sandbox cgroups: cgroupsPath "/sandboxes/sbx-<id>" under
 // the Pod's cgroup; the "sandboxes" parent caps them all (cgroup.LimitSandboxes).
@@ -257,7 +281,31 @@ func (i *runscInstance) wait() {
 	}
 }
 
+// abort destroys a sandbox that failed to start and returns cause, with the
+// cleanup's error if that failed too.
+func (i *runscInstance) abort(ctx context.Context, cause error) error {
+	if err := i.Destroy(ctx); err != nil {
+		slog.Error("clean up a sandbox that failed to start", "sandboxID", i.id, "err", err)
+		return fmt.Errorf("%w (cleanup: %v)", cause, err)
+	}
+	return cause
+}
+
+// Destroy deletes the sandbox, then kills whatever is left in its cgroup:
+// processes that runsc does not know of, or could not stop.
 func (i *runscInstance) Destroy(ctx context.Context) error {
+	err := i.delete(ctx)
+	if i.r.CgroupVersion == 0 {
+		return err
+	}
+	n, kerr := cgroup.KillSandbox(i.r.CgroupMounts, CgroupLeaf(i.id))
+	if n > 0 {
+		slog.Warn("killed leftover sandbox processes", "sandboxID", i.id, "processes", n)
+	}
+	return errors.Join(err, kerr)
+}
+
+func (i *runscInstance) delete(ctx context.Context) error {
 	// `runsc kill` can hang on a stuck sandbox; `delete -force` does not need its cooperation.
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

@@ -8,6 +8,8 @@
 package admission
 
 import (
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/agent-sandbox/agent-sandbox/pkg/config"
@@ -22,19 +24,21 @@ type Ledger struct {
 	held        map[string]workerapi.Resources
 	allocated   workerapi.Resources
 	observedAt  uint64
+	// unschedulable: why new sandboxes are refused (empty: they are not).
+	unschedulable []string
 }
 
 // New computes allocatable from the configured capacity.
 func New(c config.Capacity) *Ledger {
+	limitCPU, limitMem := c.SandboxLimits()
 	return &Ledger{
 		allocatable: workerapi.Resources{
 			CPUMilli:  c.CPURequestMilli - c.ReservedCPUMilli,
 			MemoryMiB: c.MemoryRequestMiB - c.ReservedMemoryMiB,
 			Sandboxes: c.MaxSandboxes,
 		},
-		// The "sandboxes" cgroup is capped at limits − reserved; a larger
-		// sandbox limit could never be reached.
-		maxLimit:    workerapi.Resources{CPUMilli: c.CPULimitMilli - c.ReservedCPUMilli, MemoryMiB: c.MemoryLimitMiB - c.ReservedMemoryMiB},
+		// A larger sandbox limit could never be reached.
+		maxLimit:    workerapi.Resources{CPUMilli: limitCPU, MemoryMiB: limitMem},
 		overheadMiB: c.SandboxOverheadMiB,
 		held:        map[string]workerapi.Resources{},
 	}
@@ -51,6 +55,9 @@ func (l *Ledger) Reserve(id string, r workerapi.SandboxResources) error {
 		return workerapi.Errorf(workerapi.ReasonInsufficientCapacity,
 			"limits cpu=%dm mem=%dMiB exceed the worker's limits cpu=%dm mem=%dMiB",
 			r.CPULimitMilli, r.MemoryLimitMiB, l.maxLimit.CPUMilli, l.maxLimit.MemoryMiB)
+	}
+	if len(l.unschedulable) > 0 {
+		return workerapi.Errorf(workerapi.ReasonInsufficientCapacity, "worker takes no new sandboxes for now: %s", strings.Join(l.unschedulable, ", "))
 	}
 	cost := r.Requests()
 	cost.MemoryMiB += l.overheadMiB
@@ -79,8 +86,26 @@ func (l *Ledger) Release(id string) {
 	l.observedAt++
 }
 
+// SetUnschedulable adds (on) or removes a reason to refuse new sandboxes and
+// reports whether that changed anything. They are refused while any is set.
+func (l *Ledger) SetUnschedulable(reason string, on bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := slices.Index(l.unschedulable, reason)
+	if (i >= 0) == on {
+		return false
+	}
+	if on {
+		l.unschedulable = append(l.unschedulable, reason)
+	} else {
+		l.unschedulable = slices.Delete(l.unschedulable, i, i+1)
+	}
+	l.observedAt++
+	return true
+}
+
 func (l *Ledger) Status() workerapi.WorkerStatus {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return workerapi.WorkerStatus{Allocatable: l.allocatable, Allocated: l.allocated, MaxLimit: l.maxLimit, ObservedAt: l.observedAt}
+	return workerapi.WorkerStatus{Allocatable: l.allocatable, Allocated: l.allocated, MaxLimit: l.maxLimit, UnschedulableReasons: slices.Clone(l.unschedulable), ObservedAt: l.observedAt}
 }

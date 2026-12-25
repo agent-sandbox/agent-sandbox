@@ -46,6 +46,44 @@ func SandboxesStats(mounts []Mount, version int) (Stats, error) {
 	return readStats(mounts, version, SandboxParent)
 }
 
+// SandboxMemory is the memory one sandbox holds (memoryHeld).
+func SandboxMemory(mounts []Mount, version int, name string) (int64, error) {
+	return memoryHeld(mounts, version, filepath.Join(SandboxParent, name))
+}
+
+// SandboxesMemory is the memory all sandboxes hold together (memoryHeld).
+func SandboxesMemory(mounts []Mount, version int) (int64, error) {
+	return memoryHeld(mounts, version, SandboxParent)
+}
+
+// memoryHeld is a cgroup's memory usage minus its page cache of files, active
+// and inactive: what the kernel cannot reclaim before it OOM-kills. Guest
+// memory is shared memory (gVisor's memory file), which is not in the
+// *_file counters and so counts as held.
+func memoryHeld(mounts []Mount, version int, rel string) (int64, error) {
+	for _, m := range mounts {
+		dir, usage := filepath.Join(m.Point, rel), ""
+		switch {
+		case version == 2 && m.FSType == "cgroup2":
+			usage = "memory.current"
+		case version == 1 && m.FSType == "cgroup" && slices.Contains(strings.Split(filepath.Base(m.Point), ","), "memory"):
+			usage = "memory.usage_in_bytes"
+		default:
+			continue
+		}
+		used, err := readInt(filepath.Join(dir, usage))
+		if err != nil {
+			return 0, err
+		}
+		stat, err := statFields(filepath.Join(dir, "memory.stat"))
+		if err != nil {
+			return 0, err
+		}
+		return max(used-total(stat, "active_file")-total(stat, "inactive_file"), 0), nil
+	}
+	return 0, fmt.Errorf("no memory cgroup")
+}
+
 // readStats reads the cgroup at rel under the mounts. v1 memory counters are
 // the hierarchical total_* ones (the same as the local ones in a leaf).
 func readStats(mounts []Mount, version int, rel string) (Stats, error) {

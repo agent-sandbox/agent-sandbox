@@ -83,7 +83,8 @@ A Worker must satisfy all of:
 3. capacity known (Lease or this replica's latest pulled WorkerStatus, §3.1);
 4. `free = allocatable - allocated - inflight` fits the template request (cpu, memory and sandbox count);
 5. template limit ≤ `maxLimit` (cpu, memory);
-6. not in the exclude list.
+6. `unschedulableReasons` in WorkerStatus is empty: otherwise its Workerlet refuses new sandboxes for now, e.g. under memory pressure ([03 §4.2](03-workerlet.md)). Neither the scheduler nor WorkerScaler looks at which reason it is;
+7. not in the exclude list.
 
 There is no template filter: any Worker can run any template (images are pulled on demand, [03 §6.1](03-workerlet.md)).
 
