@@ -29,12 +29,14 @@ func TestLoadWorkerlet(t *testing.T) {
 	t.Setenv("WORKERLET_ENVD_READY_WAIT", "30s")
 	t.Setenv("SANDBOX_ALLOW_SUID", "true")
 	t.Setenv("SANDBOX_SYS_ADMIN", "true")
+	t.Setenv("SANDBOX_ALLOWED_PRIVATE_TCP", "10.20.30.40:443")
 	t.Setenv("SANDBOX_DNS", "10.0.0.2, 10.0.0.3")
 	t.Setenv("SANDBOX_ARGS", "/bin/sh  -c  true")
 	t.Setenv("SANDBOX_ENV", "A=1 2\nB=3")
 	c, err = LoadWorkerlet()
 	if err != nil || c.ImageCache.MaxGiB != 40 || c.LogLevel != "debug" || c.Capacity.EvictionMemoryAvailablePercent != 0 || c.EnvdReadyWait.Seconds() != 30 ||
 		!c.AllowSuid || !c.SandboxSysAdmin || c.ImageCache.PullTimeout.Minutes() != 10 ||
+		c.AllowedPrivateTCP != "10.20.30.40:443" ||
 		!slices.Equal(c.SandboxDNS, []string{"10.0.0.2", "10.0.0.3"}) ||
 		!slices.Equal(c.SandboxArgs, []string{"/bin/sh", "-c", "true"}) ||
 		!slices.Equal(c.SandboxEnv, []string{"A=1 2", "B=3"}) {

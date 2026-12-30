@@ -2,7 +2,7 @@
 
 Design: **one IP per sandbox**, forwarded by the Pod's kernel, with masquerade for egress and one nftables deny-list table.
 
-Each sandbox has its own netns with an `eth0`, connected to the Pod netns by a veth whose Pod side `asb<n>` is the sandbox's default gateway. Sandbox IPs are numbered by Workerlet and are meaningful only inside the Pod. Egress is masqueraded to the Pod IP; traffic to the cluster network, cloud metadata, other sandboxes and the Pod itself is blocked; only the public internet is allowed, plus DNS to Workerlet's relay on the gateway address. Inbound requests reach a sandbox only through Workerlet, which connects to `sandbox IP:port` directly.
+Each sandbox has its own netns with an `eth0`, connected to the Pod netns by a veth whose Pod side `asb<n>` is the sandbox's default gateway. Sandbox IPs are numbered by Workerlet and are meaningful only inside the Pod. Egress is masqueraded to the Pod IP. By default, sandboxes can reach the public internet and Workerlet's DNS relay. See [private TCP destinations](#private-tcp-destinations) for opt-in exceptions. Inbound requests reach a sandbox only through Workerlet, which connects to `sandbox IP:port` directly.
 
 ```
                  cluster network / internet
@@ -117,6 +117,20 @@ table ip agent_sandbox {
 - Other tables in the same Pod netns whose forward chain defaults to drop will block sandbox traffic (any base chain's drop is final).
 - The full applied ruleset is in the Debug log `nft ruleset applied`; inspect the live rules with `nft list table inet agent_sandbox` ([10 §5](10-operations.md)).
 
+### Private TCP destinations
+
+To reach a dedicated private Git or package server, an operator can set this variable in the Worker container of a pool's `podTemplate`:
+
+```json
+{"name": "SANDBOX_ALLOWED_PRIVATE_TCP", "value": "10.20.30.40:443,192.168.5.7:8443"}
+```
+
+Each pair adds one outbound TCP exception after the sandbox isolation and source checks, before the default private-range rejection. Other ports, UDP, DNS forwarding and public egress are unchanged. Unset or empty keeps the original rules. This applies to **every sandbox on the Worker**. A sandbox's environment and SDK options cannot change it.
+
+Use literal RFC 1918 IPv4 addresses and ports 1–65535. Workerlet refuses to start on invalid entries, missing IPv4 `HOST_IP`, or conflicts with the node, Worker, sandbox subnet or `SANDBOX_DENIED_CIDRS`. Link-local addresses, including cloud metadata, cannot be selected.
+
+Use stable, dedicated destinations. The rule cannot distinguish hostnames, paths, or changes in ownership of an address. Never list shared proxies, cluster control endpoints or other sensitive services. Changes to the pool template roll the Workers. Check connectivity to the intended endpoint and confirm other private destinations remain blocked.
+
 ## 4. Ingress (data plane)
 
 The ApiServer proxies `/sandboxes/router/{id}/{port}/...` to `Workerlet :9090 /proxy/{id}/{port}/...`. Workerlet looks up the sandbox and connects to `sandbox IP:port` directly using `httputil.ReverseProxy` (`FlushInterval=-1` for envd's streaming responses; WebSocket Upgrade supported). No DNAT, no Pod ports used.
@@ -130,7 +144,7 @@ Why a relay rather than forwarding sandbox packets to cluster DNS: queries leavi
 - UDP: each query is sent on its own connected socket to the upstreams in order, 2 s per attempt; SERVFAIL, NOTIMP and REFUSED move on to the next, and if all fail the last such answer is returned. Answers must match the query ID and have QR set. A truncated answer is passed back as is, and the client retries over TCP.
 - TCP: one upstream connection per client connection, bytes passed through (pipelined queries and half-close work); closed after 10 s idle.
 - Only sources in `SANDBOX_SUBNET` are answered, at most 64 in-flight UDP queries plus open TCP connections per sandbox (excess UDP is dropped, excess TCP closed). nftables drops port 53 to the Pod from any other interface (§3).
-- Messages are not parsed beyond the header, and queries are not filtered: internal names resolve, but connections to them are blocked by the deny list. DNS tunnelling is not addressed.
+- Messages are not parsed beyond the header, and queries are not filtered: internal names can resolve even when the destination IP is blocked. DNS tunnelling is not addressed.
 - A sandbox may still use a public resolver of its own (e.g. `8.8.8.8`); that is ordinary forwarded egress. Cluster DNS is no longer reachable directly (its ClusterIP is in the deny list).
 - The relay replies from the address the routing table picks towards the sandbox, i.e. its gateway; a query sent to another local address (e.g. the Pod IP) gets an answer the sandbox discards.
 - The relay lives as long as Workerlet; a Workerlet restart empties the Worker anyway ([03 §3](03-workerlet.md)).

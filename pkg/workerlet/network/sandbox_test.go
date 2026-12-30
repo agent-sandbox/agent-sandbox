@@ -60,7 +60,7 @@ func TestIPPoolLimits(t *testing.T) {
 }
 
 func TestRuleset(t *testing.T) {
-	r := ruleset("10.250.0.0/16", DefaultDeniedCIDRs, nftFeatures{fib: true, reject: true})
+	r := ruleset("10.250.0.0/16", DefaultDeniedCIDRs, nil, nftFeatures{fib: true, reject: true})
 	for _, want := range []string{
 		"delete table inet agent_sandbox",
 		"delete table ip agent_sandbox",

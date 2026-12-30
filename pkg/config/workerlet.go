@@ -28,6 +28,8 @@ type Workerlet struct {
 	SandboxSubnet string
 	// DeniedCIDRs are added to the built-in egress deny list.
 	DeniedCIDRs []string
+	// AllowedPrivateTCP lists exact RFC 1918 destinations for the whole Worker.
+	AllowedPrivateTCP string
 	// SandboxDNS: upstream nameservers of Workerlet's DNS relay for
 	// sandboxes (default: the Pod's, docs/04-network.md §5).
 	SandboxDNS []string
@@ -181,6 +183,7 @@ const (
 	envEvictionMemPct    = "WORKERLET_EVICTION_MEMORY_AVAILABLE_PERCENT"
 	envSandboxSubnet     = "SANDBOX_SUBNET"
 	envSandboxDeniedCIDR = "SANDBOX_DENIED_CIDRS"
+	envPrivateTCP        = "SANDBOX_ALLOWED_PRIVATE_TCP"
 	envSandboxDNS        = "SANDBOX_DNS"
 	envSandboxArgs       = "SANDBOX_ARGS"
 	envSandboxEnv        = "SANDBOX_ENV"
@@ -202,7 +205,7 @@ var WorkerletEnvNames = []string{
 	envDevTarget, envRunscPath, envRunscRoot, envStateDir, envRunDir, envImageCacheDir,
 	envImageCacheMaxGiB, envImagePullTimeout, envImageInsecure, envSkipEnvdInit, envEnvdReadyWait,
 	envReadyPortsWait, envMaxSandboxes, envReservedCPUMilli, envReservedMemMiB, envEvictionMemPct, envSandboxSubnet,
-	envSandboxDeniedCIDR, envSandboxDNS, envSandboxArgs, envSandboxEnv, envSandboxLogMaxMiB,
+	envSandboxDeniedCIDR, envPrivateTCP, envSandboxDNS, envSandboxArgs, envSandboxEnv, envSandboxLogMaxMiB,
 	envSandboxOverhead, envSandboxSysAdmin, envSandboxAllowSuid, envCPURequest, envCPULimit,
 	envMemoryRequest, envMemoryLimit,
 }
@@ -282,6 +285,7 @@ func LoadWorkerlet() (*Workerlet, error) {
 	integer(&c.Capacity.EvictionMemoryAvailablePercent, envEvictionMemPct)
 	str(&c.SandboxSubnet, envSandboxSubnet)
 	list(&c.DeniedCIDRs, envSandboxDeniedCIDR, ",")
+	str(&c.AllowedPrivateTCP, envPrivateTCP)
 	list(&c.SandboxDNS, envSandboxDNS, ",")
 	list(&c.SandboxArgs, envSandboxArgs, " ")
 	list(&c.SandboxEnv, envSandboxEnv, "\n")
