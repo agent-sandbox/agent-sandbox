@@ -133,7 +133,7 @@ M1 acceptance checks (`test/m1/verify.py`):
 1. Create; envd reachable through the Workerlet proxy; envd access token enforced.
 2. Files are per sandbox; commands run as `user` with the env vars given at create.
 3. Limits: guest memory / CPU follow the spec; the host cgroup exists.
-4. Egress: public internet and DNS work; private ranges, cloud metadata, Pod-local addresses and other sandboxes are blocked.
+4. Egress: public internet and DNS work. Private ranges are blocked by default ([optional TCP exceptions](04-network.md#private-tcp-destinations)). Cloud metadata, Pod-local addresses and other sandboxes remain blocked.
 5. Delete leaves nothing behind (netns, veth, cgroup, state directory).
 6. Density: the remaining IDs are created concurrently.
 

@@ -82,7 +82,8 @@ Verified there: kernel 5.4 (TencentOS), cgroup v1, gVisor release-20261123.0, te
 ## 5. Network
 
 - `SANDBOX_SUBNET` (default `10.250.0.0/16`) is used only inside each Worker Pod. It must not contain the Pod's DNS servers or its own addresses; Workerlet checks this at startup.
-- Sandboxes may reach only the public internet. Private ranges, link-local (cloud metadata) and the node are denied ([04 §3](04-network.md)). Add to `SANDBOX_DENIED_CIDRS` anything else public that sandboxes must not reach, notably **the Kubernetes API endpoint if it has a public address**.
+- By default sandboxes may reach only the public internet. Private ranges, link-local (cloud metadata) and the node are denied ([04 §3](04-network.md)). Add to `SANDBOX_DENIED_CIDRS` anything else public that sandboxes must not reach, notably **the Kubernetes API endpoint if it has a public address**.
+- If all sandboxes on a Worker need a private service, review [private TCP destinations](04-network.md#private-tcp-destinations) before setting `SANDBOX_ALLOWED_PRIVATE_TCP`. An approved IP and port can serve multiple tenants or hostnames. Keep service authentication in place.
 - Egress leaves with the Worker Pod's IP, and further on with whatever NAT your VPC applies. Allow-lists on remote services see that address, not a per-sandbox one.
 - One host on your gateway carries both the API and sandbox traffic ([install.md §5](install.md)). Sandbox traffic includes long-lived streams (command output, WebSockets): make sure the gateway's idle and read timeouts allow them.
 

@@ -32,7 +32,7 @@ const (
 	DefaultSubnet = "10.250.0.0/16"
 )
 
-// DefaultDeniedCIDRs are never reachable from a sandbox: private networks
+// DefaultDeniedCIDRs block sandbox egress by default: private networks
 // (VPC, Pods, Services, other sandboxes), loopback, link-local (cloud
 // metadata), CGNAT, multicast and reserved ranges.
 var DefaultDeniedCIDRs = []string{
@@ -42,11 +42,12 @@ var DefaultDeniedCIDRs = []string{
 
 // Sandbox is the production network. Init must run once before Setup.
 type Sandbox struct {
-	RunDir       string   // netns mounts and per-sandbox resolv.conf/hosts live below it
-	Subnet       string   // split into /30 blocks; DefaultSubnet if empty
-	MaxSandboxes int      // caps the number of blocks in use
-	DeniedCIDRs  []string // added to DefaultDeniedCIDRs (e.g. a public K8s API address)
-	DNS          []string // upstreams of the DNS relay; default: the Pod's /etc/resolv.conf
+	RunDir            string   // netns mounts and per-sandbox resolv.conf/hosts live below it
+	Subnet            string   // split into /30 blocks; DefaultSubnet if empty
+	MaxSandboxes      int      // caps the number of blocks in use
+	DeniedCIDRs       []string // added to DefaultDeniedCIDRs (e.g. a public K8s API address)
+	AllowedPrivateTCP string   // optional comma-separated private IPv4:port pairs
+	DNS               []string // upstreams of the DNS relay; default: the Pod's /etc/resolv.conf
 
 	pool     *ipPool
 	mtu      int
@@ -127,7 +128,7 @@ type nftFeatures struct {
 	reject bool // reject instead of drop for denied ranges (nft_reject_inet)
 }
 
-func ruleset(subnet string, denied []string, feat nftFeatures) string {
+func ruleset(subnet string, denied []string, allowed []netip.AddrPort, feat nftFeatures) string {
 	var b strings.Builder
 	for _, fam := range []string{"inet", "ip"} {
 		fmt.Fprintf(&b, "add table %s %s\ndelete table %s %s\n", fam, NFTable, fam, NFTable)
@@ -144,6 +145,11 @@ func ruleset(subnet string, denied []string, feat nftFeatures) string {
 	fmt.Fprintf(&b, "    iifname %q ip saddr != %s counter drop\n", LinkPrefix+"*", subnet)
 	if feat.fib {
 		fmt.Fprintf(&b, "    iifname %q fib saddr . iif oif missing counter drop\n", LinkPrefix+"*")
+	}
+	// Only validated TCP tuples can precede the private-range deny. Keep
+	// sandbox isolation and source checks ahead of every exception.
+	for _, dst := range allowed {
+		fmt.Fprintf(&b, "    iifname %q ip daddr %s tcp dport %d counter accept\n", LinkPrefix+"*", dst.Addr(), dst.Port())
 	}
 	// Denied ranges are rejected, not dropped: a client inside the sandbox
 	// fails at once ("connection refused"/"administratively prohibited")

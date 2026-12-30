@@ -170,11 +170,12 @@ func newNetwork(cfg *config.Workerlet) (network.Network, error) {
 	switch cfg.Network {
 	case "sandbox":
 		return &network.Sandbox{
-			RunDir:       cfg.RunDir,
-			Subnet:       cfg.SandboxSubnet,
-			MaxSandboxes: int(cfg.Capacity.MaxSandboxes),
-			DeniedCIDRs:  cfg.DeniedCIDRs,
-			DNS:          cfg.SandboxDNS,
+			RunDir:            cfg.RunDir,
+			Subnet:            cfg.SandboxSubnet,
+			MaxSandboxes:      int(cfg.Capacity.MaxSandboxes),
+			DeniedCIDRs:       cfg.DeniedCIDRs,
+			AllowedPrivateTCP: cfg.AllowedPrivateTCP,
+			DNS:               cfg.SandboxDNS,
 		}, nil
 	case "dev":
 		return network.Dev{Target: cfg.DevTarget}, nil

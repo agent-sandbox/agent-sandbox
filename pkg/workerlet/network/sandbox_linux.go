@@ -44,8 +44,14 @@ func (s *Sandbox) Init(ctx context.Context) error {
 			slog.Warn("no IPv4 nameserver in the Pod's resolv.conf: sandboxes get no DNS (set sandboxDNS)")
 		}
 	}
-	if err := checkSubnet(s.Subnet, s.DNS, podAddrs()); err != nil {
+	addrs := podAddrs()
+	if err := checkSubnet(s.Subnet, s.DNS, addrs); err != nil {
 		return err
+	}
+	hostIP := os.Getenv("HOST_IP")
+	allowed, err := s.privateTCP(hostIP, addrs)
+	if err != nil {
+		return fmt.Errorf("SANDBOX_ALLOWED_PRIVATE_TCP: %w", err)
 	}
 	// Egress is forwarded by the Pod kernel. /proc/sys is read-only in a
 	// container, so this cannot be fixed here: a new netns inherits the IPv4
@@ -86,8 +92,8 @@ func (s *Sandbox) Init(ctx context.Context) error {
 	// The node's own address may be public (not in the private ranges):
 	// deny it too, so sandboxes cannot reach kubelet or NodePorts.
 	denied := append(append([]string{}, DefaultDeniedCIDRs...), s.DeniedCIDRs...)
-	if h := os.Getenv("HOST_IP"); h != "" {
-		if a, err := netip.ParseAddr(h); err == nil && a.Is4() {
+	if hostIP != "" {
+		if a, err := netip.ParseAddr(hostIP); err == nil && a.Is4() {
 			denied = append(denied, a.String()+"/32")
 		}
 	}
@@ -98,7 +104,7 @@ func (s *Sandbox) Init(ctx context.Context) error {
 	// Best first; fall back when the kernel lacks a module (the ruleset is
 	// one transaction: a failed attempt changes nothing).
 	for _, f := range []nftFeatures{{fib: true, reject: true}, {reject: true}, {}} {
-		rules, feat = ruleset(subnet, denied, f), f
+		rules, feat = ruleset(subnet, denied, allowed, f), f
 		cmd := exec.CommandContext(ctx, "nft", "-f", "-")
 		cmd.Stdin = strings.NewReader(rules)
 		out, err := cmd.CombinedOutput()
@@ -122,7 +128,7 @@ func (s *Sandbox) Init(ctx context.Context) error {
 		s.relay, s.relayDNS = relay, true
 	}
 	slog.Info("sandbox network ready", "subnet", s.Subnet, "dnsUpstreams", s.DNS, "mtu", s.mtu, "denied", denied, "maxSandboxes", s.MaxSandboxes,
-		"antiSpoofFib", feat.fib, "rejectDenied", feat.reject)
+		"privateTCPEndpoints", len(allowed), "antiSpoofFib", feat.fib, "rejectDenied", feat.reject)
 	slog.Debug("nft ruleset applied", "rules", rules)
 	return nil
 }
